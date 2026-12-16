@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="azul-ouro">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Átrio | Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/spotify.css">
+</head>
+<body>
+  <div class="ambient-backdrop" id="ambient-backdrop" aria-hidden="true">
+    <img id="ambient-bg-img" alt="">
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <a href="#" class="brand-logo" id="logo">
+        <span class="brand-text">
+          <svg class="atrio-logo-svg" width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 24V12a9 9 0 0 1 18 0v12" />
+            <line x1="11" y1="15" x2="11" y2="20" />
+            <line x1="14" y1="12" x2="14" y2="20" />
+            <line x1="17" y1="16" x2="17" y2="20" />
+          </svg>
+          <strong>Átrio</strong>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="nav">
+        <button type="button" class="nav-tab is-active" data-tab="repertorio">Repertório</button>
+        <button type="button" class="nav-tab" data-tab="ministros">Ministros</button>
+        <button type="button" class="nav-tab" data-tab="culto">Montar Culto</button>
+        <button type="button" class="nav-tab" data-tab="ensaio">Modo Ensaio</button>
+        <button type="button" class="nav-tab admin-only" data-tab="painel">Controle de Painel</button>
+      </nav>
+
+      <div class="header-actions">
+        <div class="theme-switcher-wrap">
+          <button
+            type="button"
+            class="note-btn"
+            id="btn-theme-toggle"
+            title="Alternar paleta de cores"
+            aria-label="Alternar paleta de cores"
+            aria-expanded="false"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          </button>
+
+          <div class="theme-popover" id="theme-popover" hidden>
+            <span class="theme-popover-label">Paleta Visual</span>
+            <button type="button" class="theme-option" data-set-theme="azul-ouro">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#10131D"></i><i style="background:#0F1C3F"></i><i style="background:#D2B77E"></i>
+              </span>
+              <span>Azul Real &amp; Ouro</span>
+            </button>
+            <button type="button" class="theme-option" data-set-theme="mar-profundo">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#031F37"></i><i style="background:#144266"></i><i style="background:#B7A597"></i>
+              </span>
+              <span>Mar Profundo</span>
+            </button>
+            <button type="button" class="theme-option" data-set-theme="terracota">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#1A0C12"></i><i style="background:#6D261F"></i><i style="background:#F15A3A"></i>
+              </span>
+              <span>Terracota</span>
+            </button>
+            <button type="button" class="theme-option" data-set-theme="midnight-fern">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#0A1412"></i><i style="background:#17322E"></i><i style="background:#8FB8AE"></i>
+              </span>
+              <span>Midnight Fern</span>
+            </button>
+            <button type="button" class="theme-option" data-set-theme="midnight-noir">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#0B1017"></i><i style="background:#1C2733"></i><i style="background:#AEBFCE"></i>
+              </span>
+              <span>Midnight Noir</span>
+            </button>
+            <button type="button" class="theme-option" data-set-theme="light">
+              <span class="swatch-group" aria-hidden="true">
+                <i style="background:#F6F6F4"></i><i style="background:#FFFFFF"></i><i style="background:#144266"></i>
+              </span>
+              <span>Modo Claro</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="icon-btn" id="settings" aria-label="Configurações">⚙</button>
+
+        <button type="button" class="user-pill" id="profile">
+          <span class="user-avatar" id="avatar"></span>
+          <span class="user-meta">
+            <strong id="uname"></strong>
+            <small id="urole"></small>
+          </span>
+        </button>
+
+        <button type="button" class="btn-ghost btn-sm" id="exit">Sair</button>
+
+        <button
+          type="button"
+          class="burger-menu-btn"
+          id="burger-menu-btn"
+          aria-label="Abrir menu de abas"
+          aria-expanded="false"
+          title="Menu de abas"
+        >
+          &#9776;
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar sidebar-left" id="left-sidebar" aria-label="Painel lateral esquerdo">
+        <div class="sidebar-left-head">
+          <span class="sidebar-label sidebar-left-title">Acesso rápido</span>
+          <button
+            type="button"
+            class="btn-ghost btn-sm sidebar-left-toggle"
+            id="toggle-left-sidebar"
+            title="Minimizar aba"
+            aria-label="Minimizar aba"
+            aria-expanded="true"
+          >
+            ❮
+          </button>
+        </div>
+
+        <div class="sidebar-section sidebar-left-body" id="left-sidebar-body" style="margin-bottom:auto;">
+          <button type="button" class="btn-primary admin-only" id="new-song">+ Nova Música</button>
+          <button type="button" class="btn-secondary admin-only" id="new-min">+ Ministros</button>
+          <button type="button" class="btn-secondary admin-only" id="open-panel-ctrl">Controle de Painel</button>
+          <a class="btn-secondary admin-only" href="https://chat.whatsapp.com/SEU_LINK_DO_GRUPO" target="_blank" rel="noopener">WhatsApp do Grupo</a>
+        </div>
+
+        <div class="sidebar-footer sidebar-left-footer"></div>
+      </aside>
+
+      <main class="main-content">
+        <section class="tab-panel is-active" id="panel-repertorio">
+          <div class="panel-header">
+            <div>
+              <h1>Repertório de Louvor</h1>
+              <p class="panel-subtitle" id="count"></p>
+            </div>
+            <div class="search-box">
+              <input id="q" type="search" placeholder="Buscar música, tom, ministro, estilo ou tipo..." aria-label="Buscar">
+            </div>
+          </div>
+
+          <div class="repertoire-body" id="repertoire-body">
+            <div class="repertoire-main-col">
+              <div class="sec-head">
+                <h2 class="sec-title">Ministros em Atividade</h2>
+                <button type="button" class="btn-ghost btn-sm" id="see-all-mins">Ver todos</button>
+              </div>
+              <div class="artist-row" id="artists"></div>
+
+              <div class="filters-bar">
+                <select class="filter-select" id="f-key" aria-label="Filtrar por estilo"></select>
+                <select class="filter-select" id="f-min" aria-label="Filtrar por ministro"></select>
+                <select class="filter-select" id="f-type" aria-label="Filtrar por tipo"></select>
+                <button type="button" class="btn-chip admin-only" id="add-type">+ Tipo</button>
+                <button type="button" class="btn-clear" id="clear">Limpar filtros</button>
+                <button type="button" class="btn-chip" id="shuffle">Embaralhar</button>
+              </div>
+
+              <div class="songs-sections" id="songs"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="panel-ministros">
+          <div class="panel-header">
+            <div>
+              <h1>Ministros</h1>
+              <p class="panel-subtitle">Equipe vocal e controle de exibição no repertório</p>
+            </div>
+            <button type="button" class="btn-primary admin-only" id="new-min2">+ Novo ministro</button>
+          </div>
+          <div class="ministers-grid" id="mins"></div>
+        </section>
+
+        <section class="tab-panel" id="panel-culto">
+          <div class="panel-header">
+            <div>
+              <h1>Montar Culto</h1>
+              <p class="panel-subtitle">Escolha as músicas e a ordem</p>
+            </div>
+            <div class="filters-bar">
+              <select class="filter-select" id="sets" aria-label="Roteiro"></select>
+              <button type="button" class="btn-chip" id="set-new">+ Novo roteiro</button>
+              <button type="button" class="btn-chip" id="set-del">Excluir roteiro</button>
+            </div>
+          </div>
+
+          <div class="culto-layout">
+            <div class="culto-column">
+              <h2>Músicas</h2>
+              <div class="search-box">
+                <input id="cq" type="search" placeholder="Buscar música..." aria-label="Buscar música">
+              </div>
+              <div class="culto-source-list" id="c-src"></div>
+            </div>
+            <div class="culto-column">
+              <h2>Roteiro</h2>
+              <div class="setlist-dropzone" id="c-list"></div>
+              <div class="form-actions">
+                <button type="button" class="btn-secondary" id="c-clear">Limpar</button>
+                <button type="button" class="btn-primary" id="c-copy">Copiar para WhatsApp</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-panel" id="panel-ensaio">
+          <div class="panel-header">
+            <div>
+              <h1>Modo Ensaio</h1>
+              <p class="panel-subtitle">Transponha a cifra para o tom do dia</p>
+            </div>
+            <select class="filter-select" id="e-song" aria-label="Música"></select>
+          </div>
+
+          <div class="rehearsal-controls">
+            <div class="transpose-group">
+              <button type="button" class="btn-ghost" id="t-down">-1 Tom</button>
+              <button type="button" class="btn-ghost" id="t-zero">Tom Original</button>
+              <button type="button" class="btn-ghost" id="t-up">+1 Tom</button>
+            </div>
+            <span class="transpose-badge" id="t-badge"></span>
+            <button type="button" class="btn-primary" id="e-play">▶ Tocar</button>
+          </div>
+
+          <pre class="ensaio-sheet" id="e-sheet"></pre>
+        </section>
+
+        <section class="tab-panel admin-only" id="panel-painel">
+          <div class="panel-header">
+            <div>
+              <h1>Controle de Painel</h1>
+              <p class="panel-subtitle">Personalize a aparência e organização das telas para toda a equipe</p>
+            </div>
+            <button type="button" class="btn-ghost" id="ctrl-reset">Restaurar padrão</button>
+          </div>
+          <div id="panel-ctrl-root"></div>
+        </section>
+      </main>
+
+      <aside class="sidebar sidebar-right" id="right-sidebar" aria-label="Painel lateral direito">
+        <div class="sidebar-right-head">
+          <button
+            type="button"
+            class="btn-ghost btn-sm sidebar-right-toggle"
+            id="toggle-right-sidebar"
+            title="Minimizar aba"
+            aria-label="Minimizar aba"
+            aria-expanded="true"
+          >
+            ❯
+          </button>
+          <span class="sidebar-label sidebar-right-title">Tocando Agora</span>
+          <button
+            type="button"
+            class="btn-ghost btn-sm rs-zoom-btn"
+            id="rs-expand-btn"
+            title="Ampliar área da música"
+            aria-label="Ampliar área da música"
+            aria-pressed="false"
+          >
+            ⤢
+          </button>
+        </div>
+
+        <div class="sidebar-right-body" id="right-sidebar-body">
+          <div class="rs-track-card" id="rs-track-card">
+            <div class="rs-stage" id="rs-stage">
+              <div class="rs-cover" id="rs-cover"></div>
+              <div class="rs-video" id="rs-video" hidden></div>
+            </div>
+
+            <div class="rs-meta">
+              <strong id="rs-title">Nenhuma música</strong>
+              <small id="rs-sub">Dê play em uma música para ver aqui</small>
+              <p class="rs-desc" id="rs-desc" hidden></p>
+            </div>
+
+            <div class="rs-choice-box">
+              <span class="rs-choice-label">Em seguida</span>
+              <div class="rs-choice-btns">
+                <button type="button" class="btn-secondary btn-sm" id="rs-cifra">Cifra</button>
+                <button type="button" class="btn-primary btn-sm" id="rs-letra">Letra</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rs-sheet-inline" id="rs-sheet-inline" hidden>
+            <div class="rs-sheet-head">
+              <strong id="rs-sheet-kind">Letra</strong>
+              <button type="button" class="btn-ghost btn-sm" id="rs-sheet-close" title="Fechar">✕</button>
+            </div>
+            <pre class="rs-sheet-pre" id="rs-sheet-pre"></pre>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="audio-player" id="audioPlayer">
+      <div class="player-track">
+        <div class="player-disc" id="p-disc" aria-hidden="true"></div>
+        <div class="player-track-info">
+          <strong id="p-title">Nenhuma música</strong>
+          <span id="p-sub">Escolha uma música para tocar</span>
+        </div>
+      </div>
+
+      <div class="player-center">
+        <div class="player-buttons">
+          <button type="button" class="player-ctrl-btn" id="p-shuf" aria-label="Aleatório" title="Aleatório"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg></button>
+          <button type="button" class="player-ctrl-btn" id="p-prev" aria-label="Anterior" title="Anterior">⏮</button>
+          <button type="button" class="player-play-btn" id="p-play" aria-label="Tocar" title="Tocar">▶</button>
+          <button type="button" class="player-ctrl-btn" id="p-next" aria-label="Próxima" title="Próxima">⏭</button>
+          <button type="button" class="player-ctrl-btn" id="p-loop" aria-label="Repetir" title="Repetir"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg></button>
+        </div>
+        <div class="player-progress-row">
+          <span class="player-time" id="p-cur">0:00</span>
+          <input type="range" class="progress-slider" id="p-bar" min="0" max="100" value="0" aria-label="Progresso">
+          <span class="player-time" id="p-dur">0:00</span>
+        </div>
+      </div>
+
+      <div class="player-right">
+        <div class="volume-wrap">
+          <input type="range" class="volume-slider" id="p-vol" min="0" max="1" step="0.05" value="0.8" aria-label="Volume">
+        </div>
+        <div class="player-toggle-bar" id="player-toggle-bar">
+          <button
+            type="button"
+            class="player-state-btn"
+            id="p-max"
+            title="Maximizar player para cima"
+            aria-label="Maximizar player para cima"
+            aria-pressed="false"
+          >
+            &uarr;
+          </button>
+          <button
+            type="button"
+            class="player-state-btn"
+            id="p-min"
+            title="Minimizar player para baixo"
+            aria-label="Minimizar player para baixo"
+            aria-pressed="false"
+          >
+            &darr;
+          </button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="m-title"></h2>
+        <button type="button" class="modal-close" id="m-x" aria-label="Fechar">✕</button>
+      </div>
+      <form id="m-form"></form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <audio id="audio"></audio>
+
+  <div id="yt-box" hidden>
+    <button type="button" class="btn-ghost btn-sm" id="yt-close" aria-label="Fechar vídeo">✕</button>
+    <div id="yt-holder"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="dashboard.js"></script>
+  <script src="extras.js"></script>
+</body>
+</html>

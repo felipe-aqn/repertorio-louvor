@@ -1,0 +1,745 @@
+/* ==========================================================================
+   ÁTRIO — DESIGN SYSTEM & PALETAS DE CORES
+   ========================================================================== */
+
+:root,
+[data-theme="azul-ouro"] {
+  --bg-base: #10131D;
+  --bg-surface: #0F1C3F;
+  --bg-surface-elevated: #172854;
+  --border-subtle: rgba(82, 106, 135, 0.32);
+  --border-accent: rgba(210, 183, 126, 0.45);
+  --frame-line: rgba(208, 184, 132, 0.42);
+  --accent: #D2B77E;
+  --accent-hover: #DEC692;
+  --accent-contrast: #10131D;
+  --text-primary: #F1F3F6;
+  --text-secondary: rgba(241, 243, 246, 0.72);
+  --text-muted: #8FA3BD;
+  --overlay-tint: rgba(16, 19, 29, 0.68);
+  --overlay-edge: rgba(11, 14, 24, 0.90);
+}
+
+[data-theme="mar-profundo"] {
+  --bg-base: #031F37;
+  --bg-surface: #0B2D4B;
+  --bg-surface-elevated: #144266;
+  --border-subtle: rgba(127, 162, 186, 0.28);
+  --border-accent: rgba(183, 165, 151, 0.45);
+  --frame-line: rgba(183, 165, 151, 0.42);
+  --accent: #B7A597;
+  --accent-hover: #C5B5A8;
+  --accent-contrast: #031F37;
+  --text-primary: #E5E4E0;
+  --text-secondary: rgba(229, 228, 224, 0.75);
+  --text-muted: #7FA2BA;
+  --overlay-tint: rgba(3, 31, 55, 0.66);
+  --overlay-edge: rgba(2, 20, 38, 0.90);
+}
+
+[data-theme="terracota"] {
+  --bg-base: #1A0C12;
+  --bg-surface: #2B1418;
+  --bg-surface-elevated: #6D261F;
+  --border-subtle: rgba(255, 155, 119, 0.24);
+  --border-accent: rgba(241, 90, 58, 0.48);
+  --frame-line: rgba(241, 90, 58, 0.42);
+  --accent: #F15A3A;
+  --accent-hover: #FF6E4F;
+  --accent-contrast: #1A0C12;
+  --text-primary: #FFE2D2;
+  --text-secondary: rgba(255, 226, 210, 0.75);
+  --text-muted: #FF9B77;
+  --overlay-tint: rgba(26, 12, 18, 0.68);
+  --overlay-edge: rgba(18, 7, 12, 0.92);
+}
+
+[data-theme="midnight-fern"] {
+  --bg-base: #0A1412;
+  --bg-surface: #17322E;
+  --bg-surface-elevated: #27524B;
+  --border-subtle: rgba(77, 123, 115, 0.34);
+  --border-accent: rgba(143, 184, 174, 0.45);
+  --frame-line: rgba(143, 184, 174, 0.42);
+  --accent: #8FB8AE;
+  --accent-hover: #A3C7BE;
+  --accent-contrast: #0A1412;
+  --text-primary: #DCEBE6;
+  --text-secondary: rgba(220, 235, 230, 0.75);
+  --text-muted: #6C9C93;
+  --overlay-tint: rgba(10, 20, 18, 0.68);
+  --overlay-edge: rgba(6, 13, 12, 0.92);
+}
+
+[data-theme="midnight-noir"] {
+  --bg-base: #0B1017;
+  --bg-surface: #1C2733;
+  --bg-surface-elevated: #36495C;
+  --border-subtle: rgba(103, 124, 146, 0.30);
+  --border-accent: rgba(174, 191, 206, 0.45);
+  --frame-line: rgba(174, 191, 206, 0.42);
+  --accent: #AEBFCE;
+  --accent-hover: #C2D0DC;
+  --accent-contrast: #0B1017;
+  --text-primary: #E9EEF2;
+  --text-secondary: rgba(233, 238, 242, 0.74);
+  --text-muted: #7C92A8;
+  --overlay-tint: rgba(11, 16, 23, 0.68);
+  --overlay-edge: rgba(7, 10, 15, 0.92);
+}
+
+[data-theme="light"] {
+  --bg-base: #F6F6F4;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #ECECE8;
+  --border-subtle: #DCDCD6;
+  --border-accent: rgba(20, 66, 102, 0.35);
+  --frame-line: rgba(210, 183, 126, 0.48);
+  --accent: #144266;
+  --accent-hover: #1C5682;
+  --accent-contrast: #FFFFFF;
+  --text-primary: #181A1F;
+  --text-secondary: #4A505C;
+  --text-muted: #6D7482;
+  /* No modo claro, mantém o palco escuro legível como hero cinematográfico */
+  --overlay-tint: rgba(16, 22, 32, 0.66);
+  --overlay-edge: rgba(10, 14, 22, 0.88);
+}
+
+/* ==========================================================================
+   RESET & BASE
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+/* ==========================================================================
+   TELA INICIAL (LANDING SCREEN)
+   ========================================================================== */
+
+.landing-screen {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* Garante contraste alto sobre a foto do palco mesmo se o tema for light */
+  color: #F1F3F6;
+}
+
+/* Foto Original Intacta */
+.landing-bg {
+  position: absolute;
+  inset: 0;
+  background-image: url('img/bg-palco.jpg');
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  z-index: 0;
+}
+
+/* Degradê e Vinheta Cinematográfica */
+.landing-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.25) 0%, var(--overlay-edge) 100%),
+    linear-gradient(180deg, var(--overlay-edge) 0%, var(--overlay-tint) 45%, var(--overlay-edge) 100%);
+  transition: background 0.35s ease;
+}
+
+/* ==========================================================================
+   BARRA SUPERIOR COM MOLDURA INTEGRADA
+   ========================================================================== */
+
+.top-bar {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  height: 76px;
+  padding: 0 28px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.top-bar-left {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-left: 14px;
+}
+
+.contact-link {
+  position: relative;
+  z-index: 2;
+  color: rgba(241, 243, 246, 0.88);
+  font-size: 0.9rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  padding: 6px 12px 6px 4px;
+  transition: color 0.2s ease;
+}
+
+.contact-link:hover {
+  color: var(--accent);
+}
+
+.frame-line-left {
+  position: relative;
+  flex: 1;
+  height: 56px;
+  align-self: flex-end;
+  border-top: 1px solid var(--frame-line);
+  transform: translateY(19px);
+  margin-left: 27px;
+}
+
+.top-bar-center {
+  padding: 0 28px;
+  text-align: center;
+}
+
+.ministry-name {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.top-bar-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  padding-right: 14px;
+}
+
+.frame-line-right {
+  position: relative;
+  flex: 1;
+  height: 56px;
+  align-self: flex-end;
+  border-top: 1px solid var(--frame-line);
+  transform: translateY(19px);
+  margin-right: 27px;
+}
+
+/* Seletor Rápido de Paleta no Canto Superior Direito */
+.theme-switcher-wrap {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.note-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 34, 0.65);
+  backdrop-filter: blur(6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.note-btn:hover {
+  transform: scale(1.05);
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.theme-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 220px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 30;
+  color: #F1F3F6;
+}
+
+.theme-popover-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 4px 8px 6px;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.theme-option:hover,
+.theme-option.active {
+  background: var(--bg-surface-elevated);
+}
+
+.swatch-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.swatch-group i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  margin-left: -3px;
+}
+
+.swatch-group i:first-child {
+  margin-left: 0;
+}
+
+/* ==========================================================================
+   MOLDURA ARQUITETÔNICA & CONTEÚDO CENTRAL
+   ========================================================================== */
+
+.landing-frame {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  margin: 0 42px 28px;
+  border-left: 1px solid var(--frame-line);
+  border-right: 1px solid var(--frame-line);
+  border-bottom: 1px solid var(--frame-line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+/* Cantoneiras Geométricas nos Cantos Inferiores */
+.corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: var(--accent);
+  border-style: solid;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.corner-bl { bottom: -1px; left: -1px; border-width: 0 0 1.5px 1.5px; }
+.corner-br { bottom: -1px; right: -1px; border-width: 0 1.5px 1.5px 0; }
+
+.hero-center {
+  max-width: 560px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: fadeUp 0.6s ease-out;
+}
+
+.brand-emblem {
+  color: var(--accent);
+  margin-bottom: 8px;
+  opacity: 0.9;
+}
+
+.brand-title {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(3.6rem, 8vw, 5.4rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.brand-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 18px;
+  color: var(--accent);
+}
+
+.brand-divider span {
+  display: block;
+  width: 46px;
+  height: 1px;
+  background: var(--border-accent);
+}
+
+.brand-subtitle {
+  font-size: clamp(0.95rem, 1.8vw, 1.08rem);
+  font-weight: 400;
+  line-height: 1.5;
+  color: rgba(241, 243, 246, 0.85);
+  margin-bottom: 30px;
+}
+
+/* Botões de Entrada */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.btn-primary-pill {
+  min-height: 46px;
+  padding: 0 30px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.btn-primary-pill:hover {
+  background-color: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.btn-ghost-pill {
+  min-height: 46px;
+  padding: 0 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 38, 0.38);
+  backdrop-filter: blur(6px);
+  color: rgba(241, 243, 246, 0.9);
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.btn-ghost-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Pontos na Base da Moldura */
+.frame-dots {
+  position: absolute;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.frame-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.frame-dots span.active {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* ==========================================================================
+   SISTEMA INTERNO (VISÍVEL SOMENTE APÓS ENTRAR)
+   ========================================================================== */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.app-brand-mini {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent);
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.role-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nav-tab {
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+.nav-tab.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.btn-exit-home {
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.btn-exit-home:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.app-preview-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.preview-placeholder-card {
+  max-width: 480px;
+  padding: 28px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.mono-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.preview-placeholder-card h2 {
+  margin: 10px 0 8px;
+  font-size: 1.35rem;
+}
+
+.preview-placeholder-card p {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   MODAIS
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(5, 8, 14, 0.75);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.modal-header h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.modal-close {
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+
+.modal-desc {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-bottom: 18px;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+}
+
+.field-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.error-text {
+  font-size: 0.8rem;
+  color: #F15A3A;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Responsividade Mobile */
+@media (max-width: 640px) {
+  .top-bar {
+    padding: 0 14px;
+    height: 68px;
+  }
+  .contact-link {
+    font-size: 0.78rem;
+    padding-right: 8px;
+  }
+  .top-bar-center {
+    padding: 0 12px;
+  }
+  .ministry-name {
+    font-size: 1.05rem;
+  }
+  .landing-frame {
+    margin: 0 18px 18px;
+  }
+  .hero-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .hero-actions button {
+    width: 100%;
+    max-width: 280px;
+  }
+}

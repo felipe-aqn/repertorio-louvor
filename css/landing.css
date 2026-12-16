@@ -1,0 +1,300 @@
+/* ==========================================================================
+   TELA INICIAL (LANDING SCREEN)
+   ========================================================================== */
+
+.landing-screen {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #F1F3F6;
+}
+
+/* Foto Original Intacta */
+.landing-bg {
+  position: absolute;
+  inset: 0;
+  background-image: url('../img/bg-palco.jpg');
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  z-index: 0;
+}
+
+/* Degradê e Vinheta Cinematográfica */
+.landing-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.25) 0%, var(--overlay-edge) 100%),
+    linear-gradient(180deg, var(--overlay-edge) 0%, var(--overlay-tint) 45%, var(--overlay-edge) 100%);
+  transition: background 0.35s ease;
+}
+
+/* ==========================================================================
+   BARRA SUPERIOR COM MOLDURA INTEGRADA
+   ========================================================================== */
+
+.top-bar {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  height: 76px;
+  padding: 0 28px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.top-bar-left {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-left: 14px;
+}
+
+.contact-link {
+  position: relative;
+  z-index: 2;
+  color: rgba(241, 243, 246, 0.88);
+  font-size: 0.9rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  padding: 6px 12px 6px 4px;
+  transition: color 0.2s ease;
+}
+
+.contact-link:hover {
+  color: var(--accent);
+}
+
+.frame-line-left {
+  position: relative;
+  flex: 1;
+  height: 56px;
+  align-self: flex-end;
+  border-top: 1px solid var(--frame-line);
+  transform: translateY(19px);
+  margin-left: 27px;
+}
+
+.top-bar-center {
+  padding: 0 28px;
+  text-align: center;
+}
+
+.ministry-name {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.top-bar-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  padding-right: 14px;
+}
+
+.frame-line-right {
+  position: relative;
+  flex: 1;
+  height: 56px;
+  align-self: flex-end;
+  border-top: 1px solid var(--frame-line);
+  transform: translateY(19px);
+  margin-right: 27px;
+}
+
+/* ==========================================================================
+   MOLDURA ARQUITETÔNICA & CONTEÚDO CENTRAL
+   ========================================================================== */
+
+.landing-frame {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  margin: 0 42px 28px;
+  border-left: 1px solid var(--frame-line);
+  border-right: 1px solid var(--frame-line);
+  border-bottom: 1px solid var(--frame-line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+/* Cantoneiras Geométricas nos Cantos Inferiores */
+.corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: var(--accent);
+  border-style: solid;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.corner-bl { bottom: -1px; left: -1px; border-width: 0 0 1.5px 1.5px; }
+.corner-br { bottom: -1px; right: -1px; border-width: 0 1.5px 1.5px 0; }
+
+.hero-center {
+  max-width: 560px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: fadeUp 0.6s ease-out;
+}
+
+.brand-emblem {
+  color: var(--accent);
+  margin-bottom: 8px;
+  opacity: 0.9;
+}
+
+.brand-title {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(3.6rem, 8vw, 5.4rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.brand-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 18px;
+  color: var(--accent);
+}
+
+.brand-divider span {
+  display: block;
+  width: 46px;
+  height: 1px;
+  background: var(--border-accent);
+}
+
+.brand-subtitle {
+  font-size: clamp(0.95rem, 1.8vw, 1.08rem);
+  font-weight: 400;
+  line-height: 1.5;
+  color: rgba(241, 243, 246, 0.85);
+  margin-bottom: 30px;
+}
+
+/* Botões de Entrada */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.btn-primary-pill {
+  min-height: 46px;
+  padding: 0 30px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.btn-primary-pill:hover {
+  background-color: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.btn-ghost-pill {
+  min-height: 46px;
+  padding: 0 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 38, 0.38);
+  backdrop-filter: blur(6px);
+  color: rgba(241, 243, 246, 0.9);
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.btn-ghost-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Pontos na Base da Moldura */
+.frame-dots {
+  position: absolute;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.frame-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.frame-dots span.active {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* Responsividade Mobile */
+@media (max-width: 640px) {
+  .top-bar {
+    padding: 0 14px;
+    height: 68px;
+  }
+  .contact-link {
+    font-size: 0.78rem;
+    padding-right: 8px;
+  }
+  .top-bar-center {
+    padding: 0 12px;
+  }
+  .ministry-name {
+    font-size: 1.05rem;
+  }
+  .landing-frame {
+    margin: 0 18px 18px;
+  }
+  .hero-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .hero-actions a,
+  .hero-actions button {
+    width: 100%;
+    max-width: 280px;
+  }
+}

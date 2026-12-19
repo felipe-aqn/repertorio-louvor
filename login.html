@@ -55,7 +55,7 @@
       </div>
     </section>
 
-    <!-- LADO DIREITO: FORMULÁRIO DE LOGIN -->
+    <!-- LADO DIREITO: ACESSO VISITANTE / ADMIN -->
     <section class="split-right" aria-label="Acesso ao sistema">
       <div class="right-gradient"></div>
 
@@ -125,17 +125,17 @@
 
         <p id="login-notice" class="notice-msg" hidden></p>
 
-        <form id="form-login" class="auth-form" autocomplete="on">
-          <div class="input-row-2">
+        <form id="form-login" class="auth-form" autocomplete="on" novalidate>
+          <div id="admin-fields" class="input-row-2" hidden>
             <label class="line-field">
-              <span>Nome e sobrenome</span>
-              <input type="text" id="login-name" placeholder="Ex: Felipe Aquino" required />
+              <span>E-mail do admin</span>
+              <input type="email" id="login-email" placeholder="admin@ministerio.com" autocomplete="email" />
             </label>
 
             <label class="line-field">
               <span>Senha</span>
               <div class="pass-wrap">
-                <input type="password" id="login-pass" placeholder="••••••••" required />
+                <input type="password" id="login-pass" placeholder="••••••••" autocomplete="current-password" />
                 <button type="button" class="toggle-pass" data-target="login-pass" aria-label="Mostrar senha">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -152,15 +152,15 @@
               <span>Lembrar de mim</span>
             </label>
 
-            <button type="button" id="btn-visitor-login" class="visitor-link">
-              Entrar como visitante
+            <button type="button" id="btn-toggle-admin" class="visitor-link">
+              Entrar como admin
             </button>
           </div>
 
           <p id="login-feedback" class="feedback-msg" hidden></p>
 
           <div class="circle-submit-wrap">
-            <button type="submit" class="circle-submit-btn">
+            <button type="submit" id="btn-submit-login" class="circle-submit-btn">
               <span>ENTRAR</span>
             </button>
           </div>
@@ -170,6 +170,99 @@
 
   </main>
 
+  <!-- SDK Supabase + Cloud antes do script da tela -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/cloud.js"></script>
   <script src="app.js"></script>
+  <script>
+    (() => {
+      const form = document.getElementById('form-login');
+      const adminFields = document.getElementById('admin-fields');
+      const btnToggleAdmin = document.getElementById('btn-toggle-admin');
+      const btnSubmit = document.getElementById('btn-submit-login');
+      const emailInput = document.getElementById('login-email');
+      const passInput = document.getElementById('login-pass');
+      const rememberCheck = document.getElementById('remember-me');
+      const feedback = document.getElementById('login-feedback');
+
+      let adminMode = false;
+
+      const setFeedback = (msg) => {
+        if (!feedback) return;
+        feedback.textContent = msg;
+        feedback.hidden = !msg;
+      };
+
+      const saveSession = (sessionObj) => {
+        const raw = JSON.stringify(sessionObj);
+        sessionStorage.setItem('atrio_active', raw);
+        if (rememberCheck && rememberCheck.checked) {
+          localStorage.setItem('atrio_remember', raw);
+        } else {
+          localStorage.removeItem('atrio_remember');
+        }
+      };
+
+      btnToggleAdmin.addEventListener('click', () => {
+        adminMode = !adminMode;
+        adminFields.hidden = !adminMode;
+        emailInput.required = adminMode;
+        passInput.required = adminMode;
+        btnToggleAdmin.textContent = adminMode ? 'Voltar para visitante' : 'Entrar como admin';
+        btnSubmit.querySelector('span').textContent = adminMode ? 'ADMIN' : 'ENTRAR';
+        setFeedback('');
+        if (adminMode) emailInput.focus();
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setFeedback('');
+
+        if (!adminMode) {
+          saveSession({
+            mode: 'visitor',
+            name: 'Visitante',
+            roles: ['Somente leitura']
+          });
+          location.replace('dashboard.html');
+          return;
+        }
+
+        const email = (emailInput.value || '').trim();
+        const password = passInput.value || '';
+        if (!email || !password) {
+          setFeedback('Preencha e-mail e senha do administrador.');
+          return;
+        }
+
+        const cloud = window.AtrioCloud;
+        if (!cloud || !cloud.state?.enabled) {
+          setFeedback('Serviço de nuvem indisponível no momento.');
+          return;
+        }
+
+        btnSubmit.disabled = true;
+        try {
+          await cloud.signIn(email, password);
+          if (cloud.state.role !== 'admin') {
+            await cloud.signOut();
+            setFeedback('Esta conta não tem permissão de administrador.');
+            return;
+          }
+
+          saveSession({
+            mode: 'admin',
+            name: cloud.state.user?.email || 'Admin',
+            roles: ['Admin']
+          });
+          location.replace('dashboard.html');
+        } catch (err) {
+          setFeedback(err?.message || 'Falha ao autenticar administrador.');
+        } finally {
+          btnSubmit.disabled = false;
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

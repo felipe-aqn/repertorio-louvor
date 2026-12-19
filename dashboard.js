@@ -3,14 +3,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const STYLES = ['Celebração', 'Adoração', 'Congregacional', 'Pentecostal', 'Avivados'];
 
-  // Coloque aqui o caminho da sua imagem genérica (ex.: 'assets/fundo-generico.jpg').
-  // Se deixar vazio '' ou o arquivo não for encontrado, ele usa a imagem gerada na paleta do tema.
   const GENERIC_COVER_URL = '';
   const LAST_SONG_KEY = 'atrio_last_song_id';
 
   const DEFAULT_PANEL_CONFIG = {
-    groupBy: 'style', // 'style' | 'type' | 'grid'
-    ministerSize: 'large', // 'large' | 'compact'
+    groupBy: 'style',
+    ministerSize: 'large',
     showMinisterKey: true,
     showNowPlaying: false,
     glassEffect: true
@@ -96,12 +94,25 @@ document.addEventListener('DOMContentLoaded', () => {
     ministers: [],
     types: ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, options: [...c.options] })),
-    panelConfig: { ...DEFAULT_PANEL_CONFIG }
+    panelConfig: { ...DEFAULT_PANEL_CONFIG },
+    playlists: [{ id: 'fav', name: 'Favoritas', desc: 'Músicas que mais toco', ids: [] }]
   });
-  db.songs = Array.isArray(db.songs) ? db.songs : [];
-  db.ministers = Array.isArray(db.ministers) ? db.ministers : [];
-  db.types = Array.isArray(db.types) ? db.types : ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'];
-  db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...(db.panelConfig || {}) };
+
+  function normalizeDbShape() {
+    db.songs = Array.isArray(db.songs) ? db.songs : [];
+    db.ministers = Array.isArray(db.ministers) ? db.ministers : [];
+    db.types = Array.isArray(db.types) ? db.types : ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'];
+    db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...(db.panelConfig || {}) };
+    db.playlists = Array.isArray(db.playlists) ? db.playlists : [];
+    db.setlists = Array.isArray(db.setlists) ? db.setlists : [{ id: 'dom', name: 'Domingo Manhã', ids: [] }];
+
+    ensureCategoriesSchema();
+
+    db.ministers.forEach((m) => {
+      if (typeof m.hiddenInRepertoire !== 'boolean') m.hiddenInRepertoire = false;
+      if (m.status !== 'active' && m.status !== 'other') m.status = 'active';
+    });
+  }
 
   function ensureCategoriesSchema() {
     if (!Array.isArray(db.categories)) {
@@ -123,7 +134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  ensureCategoriesSchema();
+  normalizeDbShape();
 
   const getStyleCat = () => db.categories.find((c) => c.id === 'style' || c.field === 'style');
   const getTypeCat = () => db.categories.find((c) => c.id === 'type' || c.field === 'type');
@@ -147,12 +158,43 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  db.ministers.forEach((m) => {
-    if (typeof m.hiddenInRepertoire !== 'boolean') m.hiddenInRepertoire = false;
-    if (m.status !== 'active' && m.status !== 'other') m.status = 'active';
-  });
+  let cloudSyncTimer = null;
+  let isHydratingCloud = false;
 
-  const save = () => AtrioCore.saveJson(KEY, db);
+  const isCloudAdmin = () => Boolean(window.AtrioCloud?.state?.role === 'admin');
+  const isCloudLoggedIn = () => Boolean(window.AtrioCloud?.state?.user);
+
+  function applyRoleVisibility() {
+    const canEditCatalog = isCloudAdmin() || (!window.AtrioCloud?.state?.enabled && !visitor);
+    document.body.classList.toggle('is-cloud-admin', isCloudAdmin());
+    document.querySelectorAll('.admin-only').forEach((el) => {
+      el.hidden = !canEditCatalog;
+    });
+  }
+
+  async function syncCloudNow() {
+    const cloud = window.AtrioCloud;
+    if (!cloud || !cloud.state?.enabled || isHydratingCloud) return;
+
+    try {
+      if (isCloudAdmin()) {
+        await cloud.saveCatalog(db);
+      }
+      if (isCloudLoggedIn()) {
+        await cloud.saveUserPlaylists(db.playlists);
+      }
+    } catch (err) {
+      console.warn('Falha ao sincronizar com Supabase:', err);
+    }
+  }
+
+  const save = (opts = {}) => {
+    AtrioCore.saveJson(KEY, db);
+    if (opts.skipCloud || isHydratingCloud) return;
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(syncCloudNow, 250);
+  };
+
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const initials = (n) =>
     (n || '?')
@@ -365,9 +407,12 @@ document.addEventListener('DOMContentLoaded', () => {
     topAvatarEl.append('V');
   }
 
-  $('exit').onclick = () => {
+  $('exit').onclick = async () => {
     sessionStorage.removeItem('atrio_active');
     localStorage.removeItem('atrio_remember');
+    try {
+      await window.AtrioCloud?.signOut?.();
+    } catch {}
     if (blobUrl) {
       URL.revokeObjectURL(blobUrl);
       blobUrl = '';
@@ -378,13 +423,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const F = { q: '', style: '', min: '', type: '', forceMinisterId: '' };
   let order = [];
   let activeRightSheetKind = '';
+  let queueIds = null;
 
   const tab = (n) => {
-    if (n === 'painel' && visitor) return;
+    if (n === 'painel' && (visitor || (window.AtrioCloud?.state?.enabled && !isCloudAdmin()))) return;
     if (n !== 'repertorio') F.forceMinisterId = '';
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('is-active', p.id === 'panel-' + n));
     document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === n));
     if (n === 'painel') renderPanelControl();
+    if (n === 'playlists' && window.Atrio && typeof window.Atrio.renderPlaylists === 'function') {
+      window.Atrio.renderPlaylists();
+    }
   };
 
   $('nav').onclick = (e) => {
@@ -447,6 +496,10 @@ document.addEventListener('DOMContentLoaded', () => {
   $('shuffle').onclick = shuffle;
 
   $('add-type').onclick = () => {
+    if (!isCloudAdmin() && window.AtrioCloud?.state?.enabled) {
+      toast('Apenas o administrador pode adicionar tipos de louvor.');
+      return;
+    }
     const t = (prompt('Nome do novo tipo de louvor:') || '').trim();
     if (t && !db.types.includes(t)) {
       db.types.push(t);
@@ -484,6 +537,54 @@ document.addEventListener('DOMContentLoaded', () => {
         );
       })
       .sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
+  }
+
+  function openSongPlaylistPicker(song) {
+    if (!Array.isArray(db.playlists)) db.playlists = [];
+    const listBox = h('div', { class: 'pl-modal-list' });
+
+    const draw = () => {
+      if (!db.playlists.length) {
+        listBox.replaceChildren(h('div', { class: 'empty' }, 'Crie uma playlist na aba Playlists primeiro.'));
+        return;
+      }
+      listBox.replaceChildren(
+        ...db.playlists.map((pl) => {
+          pl.ids = Array.isArray(pl.ids) ? pl.ids : [];
+          const has = pl.ids.includes(song.id);
+          return h(
+            'div',
+            { class: 'culto-item' },
+            h('span', {}, pl.name + ` (${pl.ids.length})`),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: has ? 'btn-ghost btn-sm' : 'btn-chip',
+                onclick: () => {
+                  if (has) {
+                    pl.ids = pl.ids.filter((id) => id !== song.id);
+                    toast(`Removida de "${pl.name}".`);
+                  } else {
+                    pl.ids.push(song.id);
+                    toast(`Adicionada em "${pl.name}".`);
+                  }
+                  save();
+                  draw();
+                  if (window.Atrio && typeof window.Atrio.renderPlaylists === 'function') {
+                    window.Atrio.renderPlaylists();
+                  }
+                }
+              },
+              has ? 'Remover' : '+ Adicionar'
+            )
+          );
+        })
+      );
+    };
+
+    draw();
+    open(`Playlists — ${song.title}`, [listBox]);
   }
 
   function songCoverCard(s) {
@@ -534,6 +635,16 @@ document.addEventListener('DOMContentLoaded', () => {
         h(
           'div',
           { class: 'song-link-group' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-ghost btn-sm',
+              title: 'Adicionar a uma playlist',
+              onclick: () => openSongPlaylistPicker(s)
+            },
+            '+ Playlist'
+          ),
           ytId && /^https?:\/\//.test(s.url || '')
             ? h('a', { class: 'btn-ghost btn-sm', href: s.url, target: '_blank', rel: 'noopener' }, 'YouTube')
             : '',
@@ -546,8 +657,12 @@ document.addEventListener('DOMContentLoaded', () => {
               onclick: () => {
                 if (confirm('Excluir "' + s.title + '"?')) {
                   db.songs = db.songs.filter((x) => x !== s);
+                  db.playlists.forEach((pl) => {
+                    pl.ids = (pl.ids || []).filter((id) => id !== s.id);
+                  });
                   if (cur && cur.id === s.id) {
                     cur = null;
+                    queueIds = null;
                     activeRightSheetKind = '';
                     stopSim();
                     audio.pause();
@@ -1044,30 +1159,14 @@ document.addEventListener('DOMContentLoaded', () => {
           h('h3', {}, cat.name),
           ...headerActions
         ),
-        h(
-          'p',
-          {},
-          'Adicione ou apague opções desta categoria para atualizar os formulários e filtros.'
-        ),
+        h('p', {}, 'Adicione ou apague opções desta categoria para atualizar os formulários e filtros.'),
         h(
           'div',
           { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' },
           optInput,
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn-primary btn-sm',
-              onclick: addOptFn
-            },
-            '+ Opção'
-          )
+          h('button', { type: 'button', class: 'btn-primary btn-sm', onclick: addOptFn }, '+ Opção')
         ),
-        h(
-          'div',
-          { style: 'display:flex;flex-wrap:wrap;gap:8px;' },
-          ...optionChips
-        )
+        h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;' }, ...optionChips)
       );
     };
 
@@ -1148,31 +1247,14 @@ document.addEventListener('DOMContentLoaded', () => {
             { class: 'ctrl-card' },
             h('h3', {}, 'Criar Nova Categoria e Opções'),
             h('p', {}, 'Adicione uma nova categoria personalizada e já coloque uma opção inicial dentro dela.'),
-            h(
-              'div',
-              { class: 'form-row' },
-              newCatNameInput,
-              newCatFirstOptionInput
-            ),
+            h('div', { class: 'form-row' }, newCatNameInput, newCatFirstOptionInput),
             h(
               'div',
               { class: 'form-actions' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn-primary btn-sm',
-                  onclick: createNewCategoryFn
-                },
-                '+ Nova Categoria'
-              )
+              h('button', { type: 'button', class: 'btn-primary btn-sm', onclick: createNewCategoryFn }, '+ Nova Categoria')
             )
           ),
-          h(
-            'div',
-            { class: 'ctrl-grid' },
-            ...db.categories.map(buildCategoryManagerCard)
-          )
+          h('div', { class: 'ctrl-grid' }, ...db.categories.map(buildCategoryManagerCard))
         )
       )
     );
@@ -1192,6 +1274,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function render() {
     applyPanelConfig();
+    applyRoleVisibility();
 
     ensureCategoriesSchema();
     const styleCat = getStyleCat();
@@ -1333,18 +1416,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const x = s || {};
     const f = {};
 
-    f.title = h('input', {
-      type: 'text',
-      placeholder: 'Nome da música',
-      value: x.title || '',
-      required: ''
-    });
-
-    f.key = h('input', {
-      type: 'text',
-      placeholder: 'Ex.: G, A, Bb, C#m',
-      value: x.key || ''
-    });
+    f.title = h('input', { type: 'text', placeholder: 'Nome da música', value: x.title || '', required: '' });
+    f.key = h('input', { type: 'text', placeholder: 'Ex.: G, A, Bb, C#m', value: x.key || '' });
 
     ensureCategoriesSchema();
     const activeTypeCat = getTypeCat();
@@ -1352,23 +1425,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (activeTypeCat) {
       const typeOptions = [...new Set([...activeTypeCat.options, ...(x.type ? [x.type] : [])])];
-      f.type = h(
-        'select',
-        {},
-        h('option', { value: '' }, `Selecione ${activeTypeCat.name.toLowerCase()}`),
-        ...typeOptions.map((t) => h('option', { value: t }, t))
-      );
+      f.type = h('select', {}, h('option', { value: '' }, `Selecione ${activeTypeCat.name.toLowerCase()}`), ...typeOptions.map((t) => h('option', { value: t }, t)));
       f.type.value = x.type || '';
     }
 
     if (activeStyleCat) {
       const styleChoices = [...new Set([...activeStyleCat.options, ...(x.style ? [x.style] : [])])];
-      f.style = h(
-        'select',
-        {},
-        h('option', { value: '' }, `Selecione ${activeStyleCat.name.toLowerCase()}`),
-        ...styleChoices.map((stName) => h('option', { value: stName }, stName))
-      );
+      f.style = h('select', {}, h('option', { value: '' }, `Selecione ${activeStyleCat.name.toLowerCase()}`), ...styleChoices.map((stName) => h('option', { value: stName }, stName)));
       f.style.value = x.style || '';
     }
 
@@ -1376,46 +1439,20 @@ document.addEventListener('DOMContentLoaded', () => {
     getCustomCats().forEach((cat) => {
       const currentVal = getSongCatValue(x, cat);
       const choices = [...new Set([...cat.options, ...(currentVal ? [currentVal] : [])])];
-      const sel = h(
-        'select',
-        {},
-        h('option', { value: '' }, `Selecione ${cat.name.toLowerCase()}`),
-        ...choices.map((opt) => h('option', { value: opt }, opt))
-      );
+      const sel = h('select', {}, h('option', { value: '' }, `Selecione ${cat.name.toLowerCase()}`), ...choices.map((opt) => h('option', { value: opt }, opt)));
       sel.value = currentVal;
       customCatInputs.set(cat.id, sel);
     });
 
-    f.ministerId = h(
-      'select',
-      {},
-      h('option', { value: '' }, 'Selecione o ministro'),
-      ...db.ministers.map((m) => h('option', { value: m.id }, m.name))
-    );
+    f.ministerId = h('select', {}, h('option', { value: '' }, 'Selecione o ministro'), ...db.ministers.map((m) => h('option', { value: m.id }, m.name)));
     f.ministerId.value = x.ministerId || '';
 
-    f.url = h('input', {
-      type: 'url',
-      placeholder: 'Link do áudio ou música (ex.: https://...)',
-      value: x.url || ''
-    });
-
-    f.cifra = h('textarea', {
-      rows: '4',
-      placeholder: 'Cole ou escreva a cifra da música...'
-    });
+    f.url = h('input', { type: 'url', placeholder: 'Link do áudio ou música (ex.: https://...)', value: x.url || '' });
+    f.cifra = h('textarea', { rows: '4', placeholder: 'Cole ou escreva a cifra da música...' });
     f.cifra.value = x.cifra || '';
-
-    f.letra = h('textarea', {
-      rows: '4',
-      placeholder: 'Cole ou escreva a letra da música...'
-    });
+    f.letra = h('textarea', { rows: '4', placeholder: 'Cole ou escreva a letra da música...' });
     f.letra.value = x.letra || '';
-
-    f.note = h('textarea', {
-      rows: '2',
-      placeholder: 'Observações sobre a música...'
-    });
+    f.note = h('textarea', { rows: '2', placeholder: 'Observações sobre a música...' });
     f.note.value = x.note || '';
 
     let customCover = x.customCover || '';
@@ -1425,12 +1462,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let renderSongModal = () => {};
 
     const adjustCurrentCover = () => {
-      const tempSong = {
-        title: f.title.value.trim() || 'Música',
-        style: f.style.value,
-        url: f.url.value.trim(),
-        customCover
-      };
+      const tempSong = { title: f.title.value.trim() || 'Música', style: f.style.value, url: f.url.value.trim(), customCover };
       const sourceToCrop = getSongCover(tempSong);
       if (!sourceToCrop) return;
 
@@ -1439,7 +1471,6 @@ document.addEventListener('DOMContentLoaded', () => {
         renderSongModal();
       };
 
-      // Tenta carregar com crossOrigin para permitir exportar o canvas mesmo vindo do YouTube
       const probe = new Image();
       probe.crossOrigin = 'anonymous';
       probe.onload = () => {
@@ -1449,65 +1480,27 @@ document.addEventListener('DOMContentLoaded', () => {
           c.height = probe.naturalHeight || 360;
           const ctx = c.getContext('2d');
           ctx.drawImage(probe, 0, 0, c.width, c.height);
-          const safeDataUrl = c.toDataURL('image/jpeg', 0.9);
-          openCoverCropper(safeDataUrl, customCover, finishCrop);
+          openCoverCropper(c.toDataURL('image/jpeg', 0.9), customCover, finishCrop);
         } catch {
           openCoverCropper(sourceToCrop, customCover, finishCrop);
         }
       };
-      probe.onerror = () => {
-        openCoverCropper(sourceToCrop, customCover, finishCrop);
-      };
+      probe.onerror = () => openCoverCropper(sourceToCrop, customCover, finishCrop);
       probe.src = sourceToCrop;
     };
 
     const refreshCoverPreview = () => {
-      const tempSong = {
-        title: f.title.value.trim() || 'Música',
-        style: f.style.value,
-        url: f.url.value.trim(),
-        customCover
-      };
-      const ytThumbUrl = videoId(tempSong.url)
-        ? `https://img.youtube.com/vi/${videoId(tempSong.url)}/hqdefault.jpg`
-        : '';
-
-      const thumb = h('img', {
-        src: getSongCover(tempSong),
-        alt: 'Prévia da capa',
-        style: 'width:76px;height:76px;border-radius:10px;object-fit:cover;'
-      });
+      const tempSong = { title: f.title.value.trim() || 'Música', style: f.style.value, url: f.url.value.trim(), customCover };
+      const ytThumbUrl = videoId(tempSong.url) ? `https://img.youtube.com/vi/${videoId(tempSong.url)}/hqdefault.jpg` : '';
+      const thumb = h('img', { src: getSongCover(tempSong), alt: 'Prévia da capa', style: 'width:76px;height:76px;border-radius:10px;object-fit:cover;' });
       thumb.onerror = () => {
         thumb.src = buildAutoCover(tempSong.title, tempSong.style);
       };
 
-      const coverButtons = [
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn-ghost btn-sm',
-            onclick: adjustCurrentCover
-          },
-          'Ajustar enquadre'
-        )
-      ];
-
+      const coverButtons = [h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: adjustCurrentCover }, 'Ajustar enquadre')];
       if (customCover) {
         coverButtons.push(
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn-ghost btn-sm',
-              onclick: () => {
-                customCover = '';
-                coverInput.value = '';
-                refreshCoverPreview();
-              }
-            },
-            'Restaurar capa automática'
-          )
+          h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => { customCover = ''; coverInput.value = ''; refreshCoverPreview(); } }, 'Restaurar capa automática')
         );
       }
 
@@ -1519,12 +1512,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       coverPreviewBox.replaceChildren(
         thumb,
-        h(
-          'div',
-          { style: 'display:flex;flex-direction:column;gap:6px;' },
-          h('small', { class: 'panel-subtitle' }, statusLabel),
-          h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;' }, ...coverButtons)
-        )
+        h('div', { style: 'display:flex;flex-direction:column;gap:6px;' }, h('small', { class: 'panel-subtitle' }, statusLabel), h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;' }, ...coverButtons))
       );
     };
 
@@ -1540,13 +1528,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const file = h('input', { type: 'file', accept: 'audio/*' });
-    const fileInfo = x.hasFile
-      ? h(
-          'small',
-          { class: 'panel-subtitle' },
-          'Já existe um áudio local salvo. Escolha outro arquivo apenas se quiser substituir.'
-        )
-      : null;
+    const fileInfo = x.hasFile ? h('small', { class: 'panel-subtitle' }, 'Já existe um áudio local salvo. Escolha outro arquivo apenas se quiser substituir.') : null;
 
     renderSongModal = () => {
       f.title.oninput = refreshCoverPreview;
@@ -1599,21 +1581,9 @@ document.addEventListener('DOMContentLoaded', () => {
         h(
           'div',
           { class: 'form-grid' },
-          h(
-            'div',
-            { class: 'form-row' },
-            field('Música', f.title),
-            field('Tom', f.key)
-          ),
+          h('div', { class: 'form-row' }, field('Música', f.title), field('Tom', f.key)),
           ...(activeTypeCat || activeStyleCat
-            ? [
-                h(
-                  'div',
-                  { class: 'form-row' },
-                  activeTypeCat ? field(activeTypeCat.name, f.type) : null,
-                  activeStyleCat ? field(activeStyleCat.name, f.style) : null
-                )
-              ]
+            ? [h('div', { class: 'form-row' }, activeTypeCat ? field(activeTypeCat.name, f.type) : null, activeStyleCat ? field(activeStyleCat.name, f.style) : null)]
             : []),
           field('Ministro que canta', f.ministerId),
           ...getCustomCats().map((cat) => field(cat.name, customCatInputs.get(cat.id))),
@@ -1635,46 +1605,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const isCircle = opts.shape === 'circle';
     const SIZE = 220;
     const OUT = opts.outSize || 400;
-    let imgEl = null;
-    let zoom = 1;
-    let panX = 0;
-    let panY = 0;
-    let dragging = false;
-    let startX = 0;
-    let startY = 0;
+    let imgEl = null, zoom = 1, panX = 0, panY = 0, dragging = false, startX = 0, startY = 0;
 
-    const canvas = h('canvas', {
-      width: SIZE,
-      height: SIZE,
-      style:
-        `width:220px;height:220px;border-radius:${isCircle ? '50%' : '14px'};cursor:grab;touch-action:none;background:var(--bg-input);display:block;margin:0 auto;`
-    });
+    const canvas = h('canvas', { width: SIZE, height: SIZE, style: `width:220px;height:220px;border-radius:${isCircle ? '50%' : '14px'};cursor:grab;touch-action:none;background:var(--bg-input);display:block;margin:0 auto;` });
     const ctx = canvas.getContext('2d');
 
-    const zoomInput = h('input', {
-      type: 'range',
-      min: '1',
-      max: '3',
-      step: '0.02',
-      value: '1',
-      style: 'width:100%'
-    });
-    const xInput = h('input', {
-      type: 'range',
-      min: '-120',
-      max: '120',
-      step: '1',
-      value: '0',
-      style: 'width:100%'
-    });
-    const yInput = h('input', {
-      type: 'range',
-      min: '-120',
-      max: '120',
-      step: '1',
-      value: '0',
-      style: 'width:100%'
-    });
+    const zoomInput = h('input', { type: 'range', min: '1', max: '3', step: '0.02', value: '1', style: 'width:100%' });
+    const xInput = h('input', { type: 'range', min: '-120', max: '120', step: '1', value: '0', style: 'width:100%' });
+    const yInput = h('input', { type: 'range', min: '-120', max: '120', step: '1', value: '0', style: 'width:100%' });
 
     function drawCrop() {
       ctx.clearRect(0, 0, SIZE, SIZE);
@@ -1684,16 +1622,12 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.arc(SIZE / 2, SIZE / 2, SIZE / 2, 0, Math.PI * 2);
         ctx.clip();
       }
-
       if (imgEl) {
         const baseScale = Math.max(SIZE / imgEl.width, SIZE / imgEl.height);
         const drawW = imgEl.width * baseScale * zoom;
         const drawH = imgEl.height * baseScale * zoom;
-        const drawX = (SIZE - drawW) / 2 + panX;
-        const drawY = (SIZE - drawH) / 2 + panY;
-        ctx.drawImage(imgEl, drawX, drawY, drawW, drawH);
+        ctx.drawImage(imgEl, (SIZE - drawW) / 2 + panX, (SIZE - drawH) / 2 + panY, drawW, drawH);
       }
-
       ctx.restore();
     }
 
@@ -1703,298 +1637,108 @@ document.addEventListener('DOMContentLoaded', () => {
       yInput.value = String(Math.round(panY));
     }
 
-    zoomInput.oninput = () => {
-      zoom = parseFloat(zoomInput.value) || 1;
-      drawCrop();
-    };
-    xInput.oninput = () => {
-      panX = parseFloat(xInput.value) || 0;
-      drawCrop();
-    };
-    yInput.oninput = () => {
-      panY = parseFloat(yInput.value) || 0;
-      drawCrop();
-    };
+    zoomInput.oninput = () => { zoom = parseFloat(zoomInput.value) || 1; drawCrop(); };
+    xInput.oninput = () => { panX = parseFloat(xInput.value) || 0; drawCrop(); };
+    yInput.oninput = () => { panY = parseFloat(yInput.value) || 0; drawCrop(); };
 
-    canvas.onpointerdown = (e) => {
-      dragging = true;
-      canvas.style.cursor = 'grabbing';
-      startX = e.clientX - panX;
-      startY = e.clientY - panY;
-      canvas.setPointerCapture(e.pointerId);
-    };
-
-    canvas.onpointermove = (e) => {
-      if (!dragging) return;
-      panX = Math.max(-140, Math.min(140, e.clientX - startX));
-      panY = Math.max(-140, Math.min(140, e.clientY - startY));
-      syncSliders();
-      drawCrop();
-    };
-
-    const stopDrag = (e) => {
-      if (!dragging) return;
-      dragging = false;
-      canvas.style.cursor = 'grab';
-      if (e && canvas.hasPointerCapture(e.pointerId)) {
-        canvas.releasePointerCapture(e.pointerId);
-      }
-    };
+    canvas.onpointerdown = (e) => { dragging = true; canvas.style.cursor = 'grabbing'; startX = e.clientX - panX; startY = e.clientY - panY; canvas.setPointerCapture(e.pointerId); };
+    canvas.onpointermove = (e) => { if (!dragging) return; panX = Math.max(-140, Math.min(140, e.clientX - startX)); panY = Math.max(-140, Math.min(140, e.clientY - startY)); syncSliders(); drawCrop(); };
+    const stopDrag = (e) => { if (!dragging) return; dragging = false; canvas.style.cursor = 'grab'; if (e && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); };
     canvas.onpointerup = stopDrag;
     canvas.onpointercancel = stopDrag;
 
-    const resetBtn = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn-ghost btn-sm',
-        onclick: () => {
-          zoom = 1;
-          panX = 0;
-          panY = 0;
-          syncSliders();
-          drawCrop();
-        }
-      },
-      'Centralizar'
-    );
-
-    const cancelBtn = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn-ghost',
-        onclick: () => {
-          if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl);
-          onConfirm(currentUrl);
-        }
-      },
-      'Voltar'
-    );
-
-    const applyBtn = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn-primary',
-        onclick: () => {
-          if (!imgEl) return;
-          const outCanvas = document.createElement('canvas');
-          outCanvas.width = OUT;
-          outCanvas.height = OUT;
-          const octx = outCanvas.getContext('2d');
-          const ratio = OUT / SIZE;
-
-          octx.save();
-          if (isCircle) {
-            octx.beginPath();
-            octx.arc(OUT / 2, OUT / 2, OUT / 2, 0, Math.PI * 2);
-            octx.clip();
-          }
-
-          const baseScale = Math.max(SIZE / imgEl.width, SIZE / imgEl.height);
-          const drawW = imgEl.width * baseScale * zoom * ratio;
-          const drawH = imgEl.height * baseScale * zoom * ratio;
-          const drawX = ((SIZE - imgEl.width * baseScale * zoom) / 2 + panX) * ratio;
-          const drawY = ((SIZE - imgEl.height * baseScale * zoom) / 2 + panY) * ratio;
-
-          octx.drawImage(imgEl, drawX, drawY, drawW, drawH);
-          octx.restore();
-
-          const croppedDataUrl = outCanvas.toDataURL('image/jpeg', 0.86);
-          if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl);
-          onConfirm(croppedDataUrl);
-        }
-      },
-      'Aplicar recorte'
-    );
+    const resetBtn = h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => { zoom = 1; panX = 0; panY = 0; syncSliders(); drawCrop(); } }, 'Centralizar');
+    const cancelBtn = h('button', { type: 'button', class: 'btn-ghost', onclick: () => { if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl); onConfirm(currentUrl); } }, 'Voltar');
+    const applyBtn = h('button', {
+      type: 'button',
+      class: 'btn-primary',
+      onclick: () => {
+        if (!imgEl) return;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = OUT;
+        outCanvas.height = OUT;
+        const octx = outCanvas.getContext('2d');
+        const ratio = OUT / SIZE;
+        octx.save();
+        if (isCircle) { octx.beginPath(); octx.arc(OUT / 2, OUT / 2, OUT / 2, 0, Math.PI * 2); octx.clip(); }
+        const baseScale = Math.max(SIZE / imgEl.width, SIZE / imgEl.height);
+        const drawW = imgEl.width * baseScale * zoom * ratio;
+        const drawH = imgEl.height * baseScale * zoom * ratio;
+        const drawX = ((SIZE - imgEl.width * baseScale * zoom) / 2 + panX) * ratio;
+        const drawY = ((SIZE - imgEl.height * baseScale * zoom) / 2 + panY) * ratio;
+        octx.drawImage(imgEl, drawX, drawY, drawW, drawH);
+        octx.restore();
+        const croppedDataUrl = outCanvas.toDataURL('image/jpeg', 0.86);
+        if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl);
+        onConfirm(croppedDataUrl);
+      }
+    }, 'Aplicar recorte');
 
     const tempImg = new Image();
-    tempImg.onload = () => {
-      imgEl = tempImg;
-      drawCrop();
-    };
+    tempImg.onload = () => { imgEl = tempImg; drawCrop(); };
     tempImg.src = sourceUrl;
 
     open(opts.title || 'Ajustar imagem', [
-      h(
-        'div',
-        { class: 'form-grid' },
-        h(
-          'small',
-          { class: 'panel-subtitle', style: 'text-align:center' },
-          opts.hint || 'Arraste a imagem ou ajuste o zoom para encaixar.'
-        ),
+      h('div', { class: 'form-grid' },
+        h('small', { class: 'panel-subtitle', style: 'text-align:center' }, opts.hint || 'Arraste a imagem ou ajuste o zoom para encaixar.'),
         h('div', { style: 'padding:8px 0' }, canvas),
         field('Zoom', zoomInput),
-        h(
-          'div',
-          { class: 'form-row' },
-          field('Horizontal', xInput),
-          field('Vertical', yInput)
-        ),
-        h(
-          'div',
-          { class: 'form-actions', style: 'justify-content:space-between;align-items:center' },
-          resetBtn,
-          h('div', { style: 'display:flex;gap:8px' }, cancelBtn, applyBtn)
-        )
+        h('div', { class: 'form-row' }, field('Horizontal', xInput), field('Vertical', yInput)),
+        h('div', { class: 'form-actions', style: 'justify-content:space-between;align-items:center' }, resetBtn, h('div', { style: 'display:flex;gap:8px' }, cancelBtn, applyBtn))
       )
     ]);
   }
 
   function openPhotoCropper(sourceUrl, currentPhoto, onConfirm) {
-    openImageCropper(
-      sourceUrl,
-      currentPhoto,
-      {
-        shape: 'circle',
-        outSize: 160,
-        title: 'Ajustar foto na moldura',
-        hint: 'Arraste a foto ou ajuste o zoom para encaixar no círculo.'
-      },
-      onConfirm
-    );
+    openImageCropper(sourceUrl, currentPhoto, { shape: 'circle', outSize: 160, title: 'Ajustar foto na moldura', hint: 'Arraste a foto ou ajuste o zoom para encaixar no círculo.' }, onConfirm);
   }
 
   function openCoverCropper(sourceUrl, currentCover, onConfirm) {
-    openImageCropper(
-      sourceUrl,
-      currentCover,
-      {
-        shape: 'square',
-        outSize: 400,
-        title: 'Ajustar capa da música',
-        hint: 'Arraste a capa ou ajuste o zoom para encaixar no formato quadrado (1:1).'
-      },
-      onConfirm
-    );
+    openImageCropper(sourceUrl, currentCover, { shape: 'square', outSize: 400, title: 'Ajustar capa da música', hint: 'Arraste a capa ou ajuste o zoom para encaixar no formato quadrado (1:1).' }, onConfirm);
   }
 
   function minForm(m) {
     const x = m || {};
     const nameParts = (x.name || '').trim().split(/\s+/).filter(Boolean);
-    const firstName = nameParts[0] || '';
-    const lastName = nameParts.slice(1).join(' ');
-
     const f = {
-      firstName: h('input', {
-        type: 'text',
-        placeholder: 'Nome (obrigatório)',
-        value: firstName,
-        required: ''
-      }),
-      lastName: h('input', {
-        type: 'text',
-        placeholder: 'Sobrenome (opcional)',
-        value: lastName
-      }),
-      key: h('input', {
-        type: 'text',
-        placeholder: 'Ex.: G, A, Bb',
-        value: x.key || ''
-      }),
-      status: h(
-        'select',
-        {},
-        h('option', { value: 'active' }, 'Em atividade'),
-        h('option', { value: 'other' }, 'Outros')
-      ),
-      hiddenInRepertoire: h('input', {
-        type: 'checkbox',
-        ...(x.hiddenInRepertoire ? { checked: '' } : {})
-      }),
-      photo: h('input', {
-        type: 'file',
-        accept: 'image/*'
-      })
+      firstName: h('input', { type: 'text', placeholder: 'Nome (obrigatório)', value: nameParts[0] || '', required: '' }),
+      lastName: h('input', { type: 'text', placeholder: 'Sobrenome (opcional)', value: nameParts.slice(1).join(' ') }),
+      key: h('input', { type: 'text', placeholder: 'Ex.: G, A, Bb', value: x.key || '' }),
+      status: h('select', {}, h('option', { value: 'active' }, 'Em atividade'), h('option', { value: 'other' }, 'Outros')),
+      hiddenInRepertoire: h('input', { type: 'checkbox', ...(x.hiddenInRepertoire ? { checked: '' } : {}) }),
+      photo: h('input', { type: 'file', accept: 'image/*' })
     };
-
     f.status.value = x.status === 'other' ? 'other' : 'active';
-
     let photo = x.photo || '';
     const previewWrap = h('div', { class: 'form-row' });
 
     const renderMinModal = () => {
       const refreshPreview = () => {
         const full = [f.firstName.value.trim(), f.lastName.value.trim()].filter(Boolean).join(' ');
-        const tempMin = { name: full || 'Ministro', photo };
-        const actions = [];
-        if (photo) {
-          actions.push(
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn-ghost btn-sm',
-                onclick: () =>
-                  openPhotoCropper(photo, photo, (nextPhoto) => {
-                    photo = nextPhoto;
-                    renderMinModal();
-                  })
-              },
-              'Ajustar enquadre'
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn-ghost btn-sm',
-                onclick: () => {
-                  photo = '';
-                  f.photo.value = '';
-                  refreshPreview();
-                }
-              },
-              'Remover foto'
-            )
-          );
-        }
-        previewWrap.replaceChildren(
-          h(
-            'div',
-            { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' },
-            avatar(tempMin, 'avatar'),
-            ...actions
-          )
-        );
+        const actions = photo
+          ? [
+              h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => openPhotoCropper(photo, photo, (nextPhoto) => { photo = nextPhoto; renderMinModal(); }) }, 'Ajustar enquadre'),
+              h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => { photo = ''; f.photo.value = ''; refreshPreview(); } }, 'Remover foto')
+            ]
+          : [];
+        previewWrap.replaceChildren(h('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, avatar({ name: full || 'Ministro', photo }, 'avatar'), ...actions));
       };
-
       f.firstName.oninput = refreshPreview;
       f.lastName.oninput = refreshPreview;
-
       f.photo.onchange = () => {
         const file = f.photo.files[0];
         if (!file) return;
         const blobUrlImg = URL.createObjectURL(file);
-        openPhotoCropper(blobUrlImg, photo, (nextPhoto) => {
-          photo = nextPhoto;
-          f.photo.value = '';
-          renderMinModal();
-        });
+        openPhotoCropper(blobUrlImg, photo, (nextPhoto) => { photo = nextPhoto; f.photo.value = ''; renderMinModal(); });
       };
-
       refreshPreview();
 
       $('m-form').onsubmit = (e) => {
         e.preventDefault();
         const first = f.firstName.value.trim();
-        const last = f.lastName.value.trim();
-        const fullName = [first, last].filter(Boolean).join(' ');
-
-        if (!first) {
-          toast('Informe o nome do ministro.');
-          return;
-        }
-
-        const d = {
-          name: fullName,
-          role: 'Vocal',
-          key: f.key.value.trim(),
-          status: f.status.value === 'other' ? 'other' : 'active',
-          hiddenInRepertoire: Boolean(f.hiddenInRepertoire.checked),
-          photo
-        };
+        const fullName = [first, f.lastName.value.trim()].filter(Boolean).join(' ');
+        if (!first) { toast('Informe o nome do ministro.'); return; }
+        const d = { name: fullName, role: 'Vocal', key: f.key.value.trim(), status: f.status.value === 'other' ? 'other' : 'active', hiddenInRepertoire: Boolean(f.hiddenInRepertoire.checked), photo };
         if (m) Object.assign(m, d);
         else db.ministers.push({ id: uid(), ...d });
         if (d.hiddenInRepertoire && m && F.min === m.id) F.min = '';
@@ -2005,34 +1749,16 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       open(m ? 'Editar ministro' : 'Novo ministro', [
-        h(
-          'div',
-          { class: 'form-grid' },
-          h(
-            'div',
-            { class: 'form-row' },
-            field('Nome', f.firstName),
-            field('Sobrenome (opcional)', f.lastName)
-          ),
-          h(
-            'div',
-            { class: 'form-row' },
-            field('Tom base', f.key),
-            field('Situação na aba Ministros', f.status)
-          ),
-          h(
-            'label',
-            { style: 'display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer;' },
-            f.hiddenInRepertoire,
-            'Ocultar este ministro na tela de Repertório'
-          ),
+        h('div', { class: 'form-grid' },
+          h('div', { class: 'form-row' }, field('Nome', f.firstName), field('Sobrenome (opcional)', f.lastName)),
+          h('div', { class: 'form-row' }, field('Tom base', f.key), field('Situação na aba Ministros', f.status)),
+          h('label', { style: 'display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer;' }, f.hiddenInRepertoire, 'Ocultar este ministro na tela de Repertório'),
           field('Foto', f.photo),
           previewWrap,
           h('div', { class: 'form-actions' }, h('button', { class: 'btn-primary', type: 'submit' }, 'Salvar'))
         )
       ]);
     };
-
     renderMinModal();
   }
 
@@ -2040,44 +1766,26 @@ document.addEventListener('DOMContentLoaded', () => {
   $('new-min').onclick = $('new-min2').onclick = () => minForm(null);
 
   const audio = $('audio');
-  let cur = null,
-    sim = null,
-    pos = 0,
-    len = 240,
-    loop = false,
-    rand = false,
-    blobUrl = '';
+  let cur = null, sim = null, pos = 0, len = 240, loop = false, rand = false, blobUrl = '';
   const real = () => !!audio.getAttribute('src');
 
-  let yt = null,
-    ytTimer = null,
-    ytApi = null;
+  let yt = null, ytTimer = null, ytApi = null;
   const loadYT = () =>
     ytApi ||
     (ytApi = new Promise((ok, no) => {
       window.onYouTubeIframeAPIReady = ok;
       const s = document.createElement('script');
       s.src = 'https://www.youtube.com/iframe_api';
-      s.onerror = () => {
-        ytApi = null;
-        no();
-      };
+      s.onerror = () => { ytApi = null; no(); };
       document.head.append(s);
     }));
 
   function destroyYT() {
     clearInterval(ytTimer);
-    if (yt && yt.destroy) {
-      try {
-        yt.destroy();
-      } catch {}
-    }
+    if (yt && yt.destroy) { try { yt.destroy(); } catch {} }
     yt = null;
     const ytBox = $('yt-box');
-    if (ytBox) {
-      ytBox.hidden = true;
-      ytBox.replaceChildren();
-    }
+    if (ytBox) { ytBox.hidden = true; ytBox.replaceChildren(); }
   }
 
   async function playYT(s, vid) {
@@ -2086,26 +1794,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const ytBox = $('yt-box');
     if (!ytBox) return;
     ytBox.hidden = false;
-    try {
-      await loadYT();
-    } catch {
-      destroyYT();
-      toast('Sem conexão com o YouTube.');
-      return;
-    }
+    try { await loadYT(); } catch { destroyYT(); toast('Sem conexão com o YouTube.'); return; }
     if (cur !== s) return;
     const target = h('div', { id: 'yt-player-frame' });
     ytBox.replaceChildren(target);
     yt = new YT.Player('yt-player-frame', {
-      width: '100%',
-      height: '100%',
-      videoId: vid,
-      playerVars: { autoplay: 1, playsinline: 1 },
+      width: '100%', height: '100%', videoId: vid, playerVars: { autoplay: 1, playsinline: 1 },
       events: {
-        onStateChange: (e) => {
-          $('p-play').textContent = e.data === 1 ? '⏸' : '▶';
-          if (e.data === 0) ended();
-        },
+        onStateChange: (e) => { $('p-play').textContent = e.data === 1 ? '⏸' : '▶'; if (e.data === 0) ended(); },
         onError: () => toast('Este vídeo não permite tocar aqui.')
       }
     });
@@ -2118,184 +1814,103 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if ($('yt-close')) {
-    $('yt-close').onclick = () => {
-      destroyYT();
-      $('p-play').textContent = '▶';
-    };
+    $('yt-close').onclick = () => { destroyYT(); $('p-play').textContent = '▶'; };
   }
 
-  const mmss = (t) => {
-    const safe = Number.isFinite(t) && t > 0 ? t : 0;
-    return Math.floor(safe / 60) + ':' + String(Math.floor(safe % 60)).padStart(2, '0');
-  };
-  const paint = () => {
-    $('p-bar').max = len || 100;
-    $('p-bar').value = pos || 0;
-    $('p-cur').textContent = mmss(pos);
-    $('p-dur').textContent = mmss(len);
-  };
-  function stopSim() {
-    clearInterval(sim);
-    sim = null;
-  }
+  const mmss = (t) => { const safe = Number.isFinite(t) && t > 0 ? t : 0; return Math.floor(safe / 60) + ':' + String(Math.floor(safe % 60)).padStart(2, '0'); };
+  const paint = () => { $('p-bar').max = len || 100; $('p-bar').value = pos || 0; $('p-cur').textContent = mmss(pos); $('p-dur').textContent = mmss(len); };
+  function stopSim() { clearInterval(sim); sim = null; }
 
-  async function play(s) {
+  async function play(s, opts = {}) {
+    if (!opts.keepQueue) queueIds = null;
     cur = s;
-    try {
-      localStorage.setItem(LAST_SONG_KEY, s.id);
-    } catch {}
+    try { localStorage.setItem(LAST_SONG_KEY, s.id); } catch {}
     stopSim();
-    pos = 0;
-    len = 240;
+    pos = 0; len = 240;
     let src = /^https?:\/\//.test(s.url || '') ? s.url : '';
     if (s.hasFile) {
       const b = await idb.get(s.id).catch(() => null);
-      if (b) {
-        if (blobUrl) URL.revokeObjectURL(blobUrl);
-        blobUrl = URL.createObjectURL(b);
-        src = blobUrl;
-      }
+      if (b) { if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(b); src = blobUrl; }
     }
     if (cur !== s) return;
     const m = minOf(s.ministerId);
     $('p-title').textContent = s.title;
-    $('p-sub').textContent =
-      [m && m.name, s.key ? 'Tom ' + s.key : '', s.style].filter(Boolean).join(' · ') || 'Átrio';
-
+    $('p-sub').textContent = [m && m.name, s.key ? 'Tom ' + s.key : '', s.style].filter(Boolean).join(' · ') || 'Átrio';
     const vid = !s.hasFile && videoId(s.url);
     destroyYT();
     syncNowPlayingPanel();
-
-    if (vid) {
-      $('p-play').textContent = '⏸';
-      paint();
-      playYT(s, vid);
-      renderSongs();
-      return;
-    }
+    if (vid) { $('p-play').textContent = '⏸'; paint(); playYT(s, vid); renderSongs(); return; }
     if (!src) toast('Sem áudio: adicione um link ou arquivo local. Tocando só o andamento.');
-    if (src) {
-      audio.src = src;
-      audio.play().catch(() => toast('Não foi possível tocar este link.'));
-    } else {
-      audio.removeAttribute('src');
-      sim = setInterval(() => {
-        pos++;
-        if (pos >= len) ended();
-        paint();
-      }, 1000);
-    }
+    if (src) { audio.src = src; audio.play().catch(() => toast('Não foi possível tocar este link.')); }
+    else { audio.removeAttribute('src'); sim = setInterval(() => { pos++; if (pos >= len) ended(); paint(); }, 1000); }
     $('p-play').textContent = '⏸';
     paint();
     renderSongs();
   }
 
+  function playPlaylist(ids, startIndex = 0) {
+    const validIds = (ids || []).filter((id) => db.songs.some((s) => s.id === id));
+    if (!validIds.length) { toast('Adicione músicas nesta playlist primeiro.'); return; }
+    const idx = Math.max(0, Math.min(startIndex, validIds.length - 1));
+    queueIds = validIds;
+    const firstSong = db.songs.find((s) => s.id === validIds[idx]);
+    if (firstSong) play(firstSong, { keepQueue: true });
+  }
+
   const toggle = () => {
-    if (!cur) {
-      const list = visibleSongs();
-      if (list.length) play(list[0]);
-      return;
-    }
-    if (yt) {
-      if (yt.getPlayerState && yt.getPlayerState() === 1) yt.pauseVideo();
-      else if (yt.playVideo) yt.playVideo();
-      return;
-    }
-    if (real()) {
-      audio.paused ? audio.play() : audio.pause();
-    } else if (sim) {
-      stopSim();
-    } else {
-      sim = setInterval(() => {
-        pos++;
-        paint();
-      }, 1000);
-    }
+    if (!cur) { const list = visibleSongs(); if (list.length) play(list[0]); return; }
+    if (yt) { if (yt.getPlayerState && yt.getPlayerState() === 1) yt.pauseVideo(); else if (yt.playVideo) yt.playVideo(); return; }
+    if (real()) { audio.paused ? audio.play() : audio.pause(); }
+    else if (sim) { stopSim(); }
+    else { sim = setInterval(() => { pos++; paint(); }, 1000); }
   };
 
   audio.onplay = () => ($('p-play').textContent = '⏸');
   audio.onpause = () => ($('p-play').textContent = '▶');
-  audio.ontimeupdate = () => {
-    pos = audio.currentTime;
-    len = audio.duration || 0;
-    paint();
-  };
+  audio.ontimeupdate = () => { pos = audio.currentTime; len = audio.duration || 0; paint(); };
   audio.onended = () => ended();
 
-  $('p-play').onclick = () => {
-    toggle();
-    if (cur && !real() && !yt) $('p-play').textContent = sim ? '⏸' : '▶';
-  };
+  $('p-play').onclick = () => { toggle(); if (cur && !real() && !yt) $('p-play').textContent = sim ? '⏸' : '▶'; };
 
   const step = (d) => {
-    const l = visibleSongs();
+    const l = queueIds && queueIds.length ? queueIds.map((id) => db.songs.find((s) => s.id === id)).filter(Boolean) : visibleSongs();
     if (!l.length) return;
-    if (rand) {
-      play(l[Math.floor(Math.random() * l.length)]);
-      return;
-    }
+    if (rand) { play(l[Math.floor(Math.random() * l.length)], { keepQueue: Boolean(queueIds) }); return; }
     const i = l.findIndex((s) => cur && s.id === cur.id);
-    play(l[(i + d + l.length) % l.length]);
+    play(l[(i + d + l.length) % l.length], { keepQueue: Boolean(queueIds) });
   };
 
-  function next() {
-    step(1);
-  }
+  function next() { step(1); }
   $('p-next').onclick = next;
   $('p-prev').onclick = () => step(-1);
-  $('p-bar').oninput = (e) => {
-    pos = +e.target.value;
-    if (yt && yt.seekTo) yt.seekTo(pos, true);
-    else if (real()) audio.currentTime = pos;
-    paint();
-  };
-  const ended = () => (loop && cur ? play(cur) : next());
-  $('p-loop').onclick = (e) => {
-    loop = !loop;
-    e.currentTarget.classList.toggle('on', loop);
-  };
-  $('p-shuf').onclick = (e) => {
-    rand = !rand;
-    e.currentTarget.classList.toggle('on', rand);
-  };
-  $('p-vol').oninput = (e) => {
-    audio.volume = +e.target.value;
-    if (yt && yt.setVolume) yt.setVolume(+e.target.value * 100);
-  };
+  $('p-bar').oninput = (e) => { pos = +e.target.value; if (yt && yt.seekTo) yt.seekTo(pos, true); else if (real()) audio.currentTime = pos; paint(); };
+  const ended = () => (loop && cur ? play(cur, { keepQueue: Boolean(queueIds) }) : next());
+  $('p-loop').onclick = (e) => { loop = !loop; e.currentTarget.classList.toggle('on', loop); };
+  $('p-shuf').onclick = (e) => { rand = !rand; e.currentTarget.classList.toggle('on', rand); };
+  $('p-vol').oninput = (e) => { audio.volume = +e.target.value; if (yt && yt.setVolume) yt.setVolume(+e.target.value * 100); };
   audio.volume = 0.8;
 
   function bindCollapsibleSidebar(sidebarId, toggleId, storageKey) {
-    const sidebar = $(sidebarId);
-    const toggleBtn = $(toggleId);
+    const sidebar = $(sidebarId), toggleBtn = $(toggleId);
     if (!sidebar || !toggleBtn) return;
-
     function setCollapsed(collapsed) {
       sidebar.classList.toggle('is-collapsed', Boolean(collapsed));
       toggleBtn.setAttribute('aria-expanded', String(!collapsed));
       toggleBtn.title = collapsed ? 'Maximizar aba' : 'Minimizar aba';
       toggleBtn.setAttribute('aria-label', collapsed ? 'Maximizar aba' : 'Minimizar aba');
-      try {
-        localStorage.setItem(storageKey, collapsed ? '1' : '0');
-      } catch {}
+      try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch {}
     }
-
     let saved = false;
-    try {
-      saved = localStorage.getItem(storageKey) === '1';
-    } catch {}
+    try { saved = localStorage.getItem(storageKey) === '1'; } catch {}
     setCollapsed(saved);
-
-    toggleBtn.onclick = () => {
-      setCollapsed(!sidebar.classList.contains('is-collapsed'));
-    };
+    toggleBtn.onclick = () => setCollapsed(!sidebar.classList.contains('is-collapsed'));
   }
 
   bindCollapsibleSidebar('left-sidebar', 'toggle-left-sidebar', 'atrio_left_sidebar_collapsed');
   bindCollapsibleSidebar('right-sidebar', 'toggle-right-sidebar', 'atrio_right_sidebar_collapsed');
 
   const RS_EXPAND_KEY = 'atrio_right_sidebar_expanded';
-  const rightSidebar = $('right-sidebar');
-  const rsExpandBtn = $('rs-expand-btn');
+  const rightSidebar = $('right-sidebar'), rsExpandBtn = $('rs-expand-btn');
 
   function setRightSidebarExpanded(expanded) {
     if (!rightSidebar) return;
@@ -2307,109 +1922,45 @@ document.addEventListener('DOMContentLoaded', () => {
       rsExpandBtn.title = expanded ? 'Tamanho normal da aba' : 'Ampliar área da música';
       rsExpandBtn.setAttribute('aria-label', expanded ? 'Tamanho normal da aba' : 'Ampliar área da música');
     }
-    try {
-      localStorage.setItem(RS_EXPAND_KEY, expanded ? '1' : '0');
-    } catch {}
+    try { localStorage.setItem(RS_EXPAND_KEY, expanded ? '1' : '0'); } catch {}
   }
 
   if (rightSidebar && rsExpandBtn) {
     let savedExpanded = false;
-    try {
-      savedExpanded = localStorage.getItem(RS_EXPAND_KEY) === '1';
-    } catch {}
+    try { savedExpanded = localStorage.getItem(RS_EXPAND_KEY) === '1'; } catch {}
     setRightSidebarExpanded(savedExpanded);
-
-    rsExpandBtn.onclick = () => {
-      setRightSidebarExpanded(!rightSidebar.classList.contains('is-expanded'));
-    };
+    rsExpandBtn.onclick = () => setRightSidebarExpanded(!rightSidebar.classList.contains('is-expanded'));
   }
 
   function cleanSidebarFooters() {
-    const leftFooter = document.querySelector('.sidebar-left-footer');
-    if (leftFooter) {
-      leftFooter.replaceChildren();
-    }
-
-    const rightFooter = document.querySelector('.sidebar-right-footer');
-    if (rightFooter) {
-      rightFooter.replaceChildren();
-    }
+    document.querySelector('.sidebar-left-footer')?.replaceChildren();
+    document.querySelector('.sidebar-right-footer')?.replaceChildren();
   }
 
   window.Atrio = {
-    db,
-    save,
-    h,
-    $,
-    open,
-    close,
-    field,
-    toast,
-    render,
-    play,
-    norm,
-    minOf,
-    session,
-    visitor,
-    view,
+    db, save, syncCloudNow, isCloudAdmin, isCloudLoggedIn,
+    h, $, open, close, field, toast, render, play, playPlaylist,
+    norm, minOf, session, visitor, view,
     hooks: [cleanSidebarFooters],
-    get cur() {
-      return cur;
-    },
+    get cur() { return cur; },
     tab
   };
 
-  // Garante funcionamento do menu dos 3 tracinhos (.burger-menu-btn / .nav-drawer) e criação automática caso falte no HTML
   (function bindMobileDrawerAndPalette() {
-    const burgerBtn =
-      document.querySelector('.burger-menu-btn, [aria-label*="menu" i], [aria-label*="tracinho" i]') ||
-      $('burger-menu') ||
-      $('menu-toggle') ||
-      $('hamburguer');
-
+    const burgerBtn = document.querySelector('.burger-menu-btn, [aria-label*="menu" i], [aria-label*="tracinho" i]') || $('burger-menu') || $('menu-toggle') || $('hamburguer');
     if (!burgerBtn) return;
-
-    let drawer =
-      document.querySelector('.nav-drawer, .mobile-menu, .mobile-nav-drawer') ||
-      $('nav-drawer') ||
-      $('mobile-drawer') ||
-      $('drawer');
-
-    // Se o HTML não tiver o container das abas do menu mobile, cria clonando os botões [data-tab] existentes
+    let drawer = document.querySelector('.nav-drawer, .mobile-menu, .mobile-nav-drawer') || $('nav-drawer') || $('mobile-drawer') || $('drawer');
     if (!drawer) {
       const sourceTabs = Array.from(document.querySelectorAll('#nav [data-tab], .main-nav [data-tab], [data-tab]'));
       if (sourceTabs.length) {
-        drawer = h(
-          'div',
-          {
-            id: 'nav-drawer',
-            class: 'nav-drawer',
-            'aria-hidden': 'true'
-          },
-          ...sourceTabs.map((origBtn) => {
-            const tabKey = origBtn.dataset.tab;
-            const labelText = (origBtn.textContent || tabKey || '').trim();
-            return h(
-              'button',
-              {
-                type: 'button',
-                class: 'nav-tab',
-                'data-tab': tabKey,
-                onclick: () => {
-                  tab(tabKey);
-                  setDrawerOpen(false);
-                }
-              },
-              labelText
-            );
-          })
-        );
+        drawer = h('div', { id: 'nav-drawer', class: 'nav-drawer', 'aria-hidden': 'true' }, ...sourceTabs.map((origBtn) => {
+          const tabKey = origBtn.dataset.tab;
+          return h('button', { type: 'button', class: 'nav-tab', 'data-tab': tabKey, onclick: () => { tab(tabKey); setDrawerOpen(false); } }, (origBtn.textContent || tabKey || '').trim());
+        }));
         document.body.appendChild(drawer);
       }
     }
-
     if (!drawer) return;
-
     const setDrawerOpen = (openState) => {
       drawer.hidden = !openState;
       drawer.classList.toggle('is-open', openState);
@@ -2418,41 +1969,64 @@ document.addEventListener('DOMContentLoaded', () => {
       drawer.setAttribute('aria-hidden', String(!openState));
       burgerBtn.setAttribute('aria-expanded', String(openState));
     };
-
     setDrawerOpen(false);
-
     burgerBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const isCurrentlyOpen =
-        drawer.classList.contains('is-open') ||
-        drawer.classList.contains('open') ||
-        (!drawer.hidden && drawer.getAttribute('aria-hidden') === 'false');
+      e.preventDefault(); e.stopPropagation();
+      const isCurrentlyOpen = drawer.classList.contains('is-open') || drawer.classList.contains('open') || (!drawer.hidden && drawer.getAttribute('aria-hidden') === 'false');
       setDrawerOpen(!isCurrentlyOpen);
     });
-
     drawer.addEventListener('click', (e) => {
       const targetTabBtn = e.target.closest('[data-tab]');
-      if (targetTabBtn && targetTabBtn.dataset.tab) {
-        e.preventDefault();
-        tab(targetTabBtn.dataset.tab);
-        setDrawerOpen(false);
-        return;
-      }
-      const actionBtn = e.target.closest('button, a');
-      if (actionBtn) {
-        setTimeout(() => setDrawerOpen(false), 60);
-      }
+      if (targetTabBtn?.dataset.tab) { e.preventDefault(); tab(targetTabBtn.dataset.tab); setDrawerOpen(false); return; }
+      if (e.target.closest('button, a')) setTimeout(() => setDrawerOpen(false), 60);
     });
-
     document.addEventListener('click', (e) => {
       const isOpen = drawer.classList.contains('is-open') || drawer.getAttribute('aria-hidden') === 'false';
-      if (!isOpen) return;
-      if (!drawer.contains(e.target) && !burgerBtn.contains(e.target)) {
-        setDrawerOpen(false);
-      }
+      if (isOpen && !drawer.contains(e.target) && !burgerBtn.contains(e.target)) setDrawerOpen(false);
     });
   })();
 
+  async function hydrateFromCloud() {
+    const cloud = window.AtrioCloud;
+    if (!cloud || !cloud.state?.enabled) return;
+
+    isHydratingCloud = true;
+    try {
+      await cloud.refreshSession();
+      const catalog = await cloud.fetchCatalog();
+      if (catalog) {
+        if (Array.isArray(catalog.songs)) db.songs = catalog.songs;
+        if (Array.isArray(catalog.ministers)) db.ministers = catalog.ministers;
+        if (Array.isArray(catalog.types)) db.types = catalog.types;
+        if (Array.isArray(catalog.categories)) db.categories = catalog.categories;
+        if (catalog.panelConfig && typeof catalog.panelConfig === 'object') {
+          db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...catalog.panelConfig };
+        }
+        if (Array.isArray(catalog.setlists)) db.setlists = catalog.setlists;
+      }
+
+      if (cloud.state.user) {
+        const userPlaylists = await cloud.fetchUserPlaylists();
+        if (Array.isArray(userPlaylists)) {
+          db.playlists = userPlaylists;
+        }
+      }
+
+      normalizeDbShape();
+      save({ skipCloud: true });
+      render();
+    } catch (err) {
+      console.warn('Falha ao carregar dados do Supabase:', err);
+    } finally {
+      isHydratingCloud = false;
+      applyRoleVisibility();
+    }
+  }
+
   render();
+  hydrateFromCloud();
+
+  window.AtrioCloud?.onAuthStateChange?.(() => {
+    hydrateFromCloud();
+  });
 });

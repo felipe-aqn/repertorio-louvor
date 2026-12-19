@@ -1,4 +1,4 @@
-// Montar Culto, Modo Ensaio, Configurações e Perfil
+// Montar Culto, Modo Ensaio, Configurações, Perfil e Playlists
 document.addEventListener('DOMContentLoaded', () => {
   const A = window.Atrio;
   if (!A) return;
@@ -9,11 +9,16 @@ document.addEventListener('DOMContentLoaded', () => {
     songs: [],
     ministers: [],
     types: ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'],
-    setlists: [{ id: 'dom', name: 'Domingo Manhã', ids: [] }]
+    setlists: [{ id: 'dom', name: 'Domingo Manhã', ids: [] }],
+    playlists: [{ id: 'fav', name: 'Favoritas', desc: 'Músicas que mais toco', cover: '', ids: [] }]
   });
 
   if (!Array.isArray(db.setlists) || !db.setlists.length) {
     db.setlists = defaults().setlists;
+  }
+
+  if (!Array.isArray(db.playlists)) {
+    db.playlists = defaults().playlists;
   }
 
   // ------------------------------------------------------------------
@@ -307,12 +312,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!Array.isArray(db.setlists) || !db.setlists.length) {
           db.setlists = base.setlists;
         }
+        if (!Array.isArray(db.playlists)) {
+          db.playlists = base.playlists;
+        }
         sid = db.setlists[0].id;
+        activePlId = null;
         save();
         close();
         A.render();
         renderCulto();
         renderEnsaio();
+        renderPlaylists();
         toast('Dados importados.');
       } catch {
         toast('Arquivo inválido.');
@@ -359,11 +369,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 Object.keys(db).forEach((k) => delete db[k]);
                 Object.assign(db, defaults());
                 sid = db.setlists[0].id;
+                activePlId = null;
                 save();
                 close();
                 A.render();
                 renderCulto();
                 renderEnsaio();
+                renderPlaylists();
                 toast('Padrão restaurado.');
               }
             }
@@ -448,7 +460,430 @@ document.addEventListener('DOMContentLoaded', () => {
     ]);
   };
 
-  A.hooks.push(renderCulto, renderEnsaio);
+  // ------------------------------------------------------------------
+  // 5. PLAYLISTS (ESTILO SPOTIFY)
+  // ------------------------------------------------------------------
+  let activePlId = null;
+
+  const songById = (id) => db.songs.find((s) => s.id === id);
+
+  function readImageAsDataUrl(file, maxSize = 480) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Falha ao ler imagem'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Imagem inválida'));
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function getPlCover(pl) {
+    if (!pl) return '';
+    if (pl.cover) return pl.cover;
+    const firstSong = (pl.ids || []).map(songById).find(Boolean);
+    if (!firstSong) return '';
+    if (firstSong.customCover) return firstSong.customCover;
+    const vid = ((firstSong.url || '').match(/(?:youtu\.be\/|[?&]v=|shorts\/|live\/|embed\/)([\w-]{11})/) || [])[1];
+    return vid ? `https://img.youtube.com/vi/${vid}/hqdefault.jpg` : '';
+  }
+
+  function openPlaylistModal(pl) {
+    let coverData = pl && pl.cover ? pl.cover : '';
+
+    const nameInput = h('input', {
+      type: 'text',
+      placeholder: 'Ex.: Culto de Domingo, Adoração Profunda...',
+      value: pl ? pl.name : '',
+      required: ''
+    });
+    const descInput = h('input', {
+      type: 'text',
+      placeholder: 'Descrição opcional',
+      value: pl ? pl.desc || '' : ''
+    });
+    const coverInput = h('input', {
+      type: 'file',
+      accept: 'image/*'
+    });
+
+    const previewImg = h('img', {
+      src: coverData || getPlCover(pl) || '',
+      alt: 'Prévia da capa',
+      style: 'width:76px;height:76px;border-radius:10px;object-fit:cover;'
+    });
+    const previewStatus = h('small', { class: 'panel-subtitle' });
+    const removeCoverBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn-ghost btn-sm',
+        onclick: () => {
+          coverData = '';
+          coverInput.value = '';
+          syncPreview();
+        }
+      },
+      'Restaurar automática'
+    );
+
+    const syncPreview = () => {
+      const fallback = pl ? getPlCover({ ...pl, cover: '' }) : '';
+      const src = coverData || fallback;
+      if (src) {
+        previewImg.src = src;
+        previewImg.style.display = 'block';
+      } else {
+        previewImg.removeAttribute('src');
+        previewImg.style.display = 'none';
+      }
+      previewStatus.textContent = coverData
+        ? 'Capa personalizada selecionada.'
+        : fallback
+        ? 'Usando capa automática da 1ª música.'
+        : 'Sem capa (usará ícone padrão).';
+      removeCoverBtn.style.display = coverData ? 'inline-flex' : 'none';
+    };
+
+    coverInput.onchange = async () => {
+      const file = coverInput.files && coverInput.files[0];
+      if (!file) return;
+      try {
+        coverData = await readImageAsDataUrl(file);
+        syncPreview();
+      } catch {
+        toast('Não foi possível carregar essa imagem.');
+      }
+    };
+
+    syncPreview();
+
+    $('m-form').onsubmit = (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) {
+        toast('Informe o nome da playlist.');
+        return;
+      }
+      if (pl) {
+        pl.name = name;
+        pl.desc = descInput.value.trim();
+        pl.cover = coverData;
+        toast('Playlist atualizada.');
+      } else {
+        const novo = {
+          id: 'pl_' + Date.now().toString(36),
+          name,
+          desc: descInput.value.trim(),
+          cover: coverData,
+          ids: []
+        };
+        db.playlists.push(novo);
+        activePlId = novo.id;
+        toast('Playlist criada.');
+      }
+      save();
+      close();
+      renderPlaylists();
+    };
+
+    const previewBox = h(
+      'div',
+      { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' },
+      previewImg,
+      h('div', { style: 'display:flex;flex-direction:column;gap:6px;' }, previewStatus, removeCoverBtn)
+    );
+
+    open(pl ? 'Editar playlist' : 'Nova playlist', [
+      h(
+        'div',
+        { class: 'form-grid' },
+        field('Nome da playlist', nameInput),
+        field('Descrição (opcional)', descInput),
+        field('Capa da playlist (opcional)', h('div', { class: 'form-grid' }, coverInput, previewBox)),
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn-primary' }, 'Salvar'))
+      )
+    ]);
+  }
+
+  function openAddSongToPlaylistModal(pl) {
+    const search = h('input', { type: 'search', placeholder: 'Buscar música para adicionar...' });
+    const listBox = h('div', { class: 'pl-modal-list' });
+
+    const draw = () => {
+      const q = norm(search.value);
+      const matches = db.songs.filter((s) => !q || norm(s.title + ' ' + (s.key || '') + ' ' + (s.style || '')).includes(q));
+      if (!matches.length) {
+        listBox.replaceChildren(h('div', { class: 'empty' }, 'Nenhuma música encontrada.'));
+        return;
+      }
+      listBox.replaceChildren(
+        ...matches.map((s) => {
+          const already = pl.ids.includes(s.id);
+          return h(
+            'div',
+            { class: 'culto-item' },
+            h('span', {}, s.title + (s.key ? ' · Tom ' + s.key : '')),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: already ? 'btn-ghost btn-sm' : 'btn-chip',
+                onclick: () => {
+                  if (already) {
+                    pl.ids = pl.ids.filter((id) => id !== s.id);
+                  } else {
+                    pl.ids.push(s.id);
+                  }
+                  save();
+                  draw();
+                  renderPlaylists();
+                }
+              },
+              already ? 'Remover' : '+ Adicionar'
+            )
+          );
+        })
+      );
+    };
+
+    search.oninput = draw;
+    draw();
+    open(`Adicionar em "${pl.name}"`, [h('div', { class: 'form-grid' }, search, listBox)]);
+  }
+
+  function renderPlaylists() {
+    const root = $('playlists-root');
+    if (!root) return;
+
+    if (!Array.isArray(db.playlists)) db.playlists = [];
+
+    // Limpa IDs de músicas que foram excluídas do repertório
+    db.playlists.forEach((pl) => {
+      pl.ids = (pl.ids || []).filter((id) => db.songs.some((s) => s.id === id));
+    });
+
+    const activePl = db.playlists.find((p) => p.id === activePlId) || null;
+
+    // --- TELA 1: GRADE DE PLAYLISTS ---
+    if (!activePl) {
+      if (!db.playlists.length) {
+        root.replaceChildren(
+          h('div', { class: 'empty' }, 'Nenhuma playlist criada ainda. Clique em "+ Nova playlist".')
+        );
+        return;
+      }
+
+      root.replaceChildren(
+        h(
+          'div',
+          { class: 'pl-grid' },
+          ...db.playlists.map((pl) => {
+            const cover = getPlCover(pl);
+            return h(
+              'button',
+              {
+                type: 'button',
+                class: 'pl-card',
+                onclick: () => {
+                  activePlId = pl.id;
+                  renderPlaylists();
+                }
+              },
+              h(
+                'div',
+                { class: 'pl-card-cover' },
+                cover ? h('img', { src: cover, alt: pl.name }) : h('span', { class: 'pl-card-icon' }, '♪')
+              ),
+              h('strong', { class: 'pl-card-title' }, pl.name),
+              h(
+                'small',
+                { class: 'pl-card-sub' },
+                `${pl.ids.length} ${pl.ids.length === 1 ? 'música' : 'músicas'}`
+              )
+            );
+          })
+        )
+      );
+      return;
+    }
+
+    // --- TELA 2: PLAYLIST ABERTA (ESTILO SPOTIFY) ---
+    const cover = getPlCover(activePl);
+    const tracks = activePl.ids.map(songById).filter(Boolean);
+
+    const move = (i, d) => {
+      const j = i + d;
+      if (j < 0 || j >= activePl.ids.length) return;
+      [activePl.ids[i], activePl.ids[j]] = [activePl.ids[j], activePl.ids[i]];
+      save();
+      renderPlaylists();
+    };
+
+    const playTrackAt = (index) => {
+      if (typeof A.playPlaylist === 'function') {
+        A.playPlaylist(activePl.ids, index);
+      } else if (tracks[index]) {
+        A.play(tracks[index]);
+      }
+    };
+
+    const header = h(
+      'div',
+      { class: 'pl-hero' },
+      h(
+        'div',
+        { class: 'pl-hero-cover' },
+        cover ? h('img', { src: cover, alt: activePl.name }) : h('span', { class: 'pl-card-icon' }, '♪')
+      ),
+      h(
+        'div',
+        { class: 'pl-hero-info' },
+        h('span', { class: 'pl-badge' }, 'PLAYLIST'),
+        h('h2', {}, activePl.name),
+        activePl.desc ? h('p', { class: 'panel-subtitle' }, activePl.desc) : null,
+        h(
+          'small',
+          { class: 'panel-subtitle' },
+          `${tracks.length} ${tracks.length === 1 ? 'música' : 'músicas'}`
+        ),
+        h(
+          'div',
+          { class: 'pl-hero-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-primary',
+              onclick: () => {
+                if (tracks.length) playTrackAt(0);
+                else toast('Adicione músicas nesta playlist primeiro.');
+              }
+            },
+            '▶ Tocar'
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-secondary',
+              onclick: () => openAddSongToPlaylistModal(activePl)
+            },
+            '+ Adicionar música'
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-ghost btn-sm',
+              onclick: () => openPlaylistModal(activePl)
+            },
+            'Editar'
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn-ghost btn-sm btn-danger',
+              onclick: () => {
+                if (confirm(`Excluir a playlist "${activePl.name}"?`)) {
+                  db.playlists = db.playlists.filter((p) => p.id !== activePl.id);
+                  activePlId = null;
+                  save();
+                  renderPlaylists();
+                  toast('Playlist excluída.');
+                }
+              }
+            },
+            'Excluir'
+          )
+        )
+      )
+    );
+
+    const trackList = tracks.length
+      ? h(
+          'div',
+          { class: 'pl-tracks' },
+          ...tracks.map((s, i) => {
+            const m = A.minOf(s.ministerId);
+            return h(
+              'div',
+              { class: 'pl-track-row' },
+              h('span', { class: 'pl-track-num' }, String(i + 1)),
+              h(
+                'div',
+                { class: 'pl-track-main', onclick: () => playTrackAt(i) },
+                h('strong', {}, s.title),
+                h(
+                  'small',
+                  {},
+                  [m ? m.name : 'Sem ministro', s.key ? 'Tom ' + s.key : '', s.style].filter(Boolean).join(' · ')
+                )
+              ),
+              h(
+                'div',
+                { class: 'culto-item-actions' },
+                h('button', { type: 'button', class: 'btn-ghost btn-sm', title: 'Tocar', onclick: () => playTrackAt(i) }, '▶'),
+                h('button', { type: 'button', class: 'btn-ghost btn-sm', title: 'Subir', onclick: () => move(i, -1) }, '↑'),
+                h('button', { type: 'button', class: 'btn-ghost btn-sm', title: 'Descer', onclick: () => move(i, 1) }, '↓'),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn-ghost btn-sm btn-danger',
+                    title: 'Remover da playlist',
+                    onclick: () => {
+                      activePl.ids.splice(i, 1);
+                      save();
+                      renderPlaylists();
+                    }
+                  },
+                  '✕'
+                )
+              )
+            );
+          })
+        )
+      : h('div', { class: 'empty' }, 'Esta playlist está vazia. Clique em "+ Adicionar música".');
+
+    root.replaceChildren(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn-ghost btn-sm',
+          style: 'margin-bottom:14px;',
+          onclick: () => {
+            activePlId = null;
+            renderPlaylists();
+          }
+        },
+        '← Voltar para Playlists'
+      ),
+      header,
+      trackList
+    );
+  }
+
+  if ($('pl-new')) {
+    $('pl-new').onclick = () => openPlaylistModal(null);
+  }
+
+  A.renderPlaylists = renderPlaylists;
+  A.hooks.push(renderCulto, renderEnsaio, renderPlaylists);
   renderCulto();
   renderEnsaio();
+  renderPlaylists();
 });

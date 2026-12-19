@@ -30,6 +30,7 @@
 
       <nav class="main-nav" id="nav">
         <button type="button" class="nav-tab is-active" data-tab="repertorio">Repertório</button>
+        <button type="button" class="nav-tab" data-tab="playlists">Playlists</button>
         <button type="button" class="nav-tab" data-tab="ministros">Ministros</button>
         <button type="button" class="nav-tab" data-tab="culto">Montar Culto</button>
         <button type="button" class="nav-tab" data-tab="ensaio">Modo Ensaio</button>
@@ -177,6 +178,17 @@
               <div class="songs-sections" id="songs"></div>
             </div>
           </div>
+        </section>
+
+        <section class="tab-panel" id="panel-playlists">
+          <div class="panel-header">
+            <div>
+              <h1>Playlists</h1>
+              <p class="panel-subtitle">Organize suas músicas em listas personalizadas</p>
+            </div>
+            <button type="button" class="btn-primary" id="pl-new">+ Nova playlist</button>
+          </div>
+          <div id="playlists-root"></div>
         </section>
 
         <section class="tab-panel" id="panel-ministros">
@@ -385,7 +397,9 @@
     <button type="button" class="btn-ghost btn-sm" id="yt-close" aria-label="Fechar vídeo">✕</button>
     <div id="yt-holder"></div>
   </div>
-
+  
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/cloud.js"></script>
   <script src="app.js"></script>
   <script src="dashboard.js"></script>
   <script src="extras.js"></script>

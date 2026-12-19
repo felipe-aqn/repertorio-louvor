@@ -73,6 +73,8 @@
       songs: db.songs || [],
       ministers: db.ministers || [],
       types: db.types || [],
+      categories: db.categories || [],
+      panelConfig: db.panelConfig || {},
       setlists: db.setlists || []
     };
     const { error } = await client

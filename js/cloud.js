@@ -1,6 +1,6 @@
 // Integração Supabase para o Átrio (catálogo global para admin + playlists por utilizador)
 (() => {
-  const SUPABASE_URL = 'https://fkuqxepbeyuwyyyyqdk.supabase.co';
+  const SUPABASE_URL = 'https://fkuqxepbeyuwyeyyyqdk.supabase.co';
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6JpZcpnkMO_Y9DsAwMcP0Q_VzqbJL-T';
 
   const sdk = window.supabase;

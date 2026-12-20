@@ -31,7 +31,7 @@
       </div>
 
       <header class="left-top">
-        <a href="index.html" class="brand-mark-top">Átrio</a>
+        <a href="dashboard.html" class="brand-mark-top">Átrio</a>
         <a
           href="https://chat.whatsapp.com/SEU_LINK_DO_GRUPO"
           class="whatsapp-link"
@@ -55,12 +55,12 @@
       </div>
     </section>
 
-    <!-- LADO DIREITO: ACESSO VISITANTE / ADMIN -->
+    <!-- LADO DIREITO: LOGIN ADMIN -->
     <section class="split-right" aria-label="Acesso ao sistema">
       <div class="right-gradient"></div>
 
       <header class="right-top">
-        <a href="cadastro.html" class="pill-switch">Criar conta</a>
+        <a href="dashboard.html" class="pill-switch">Voltar ao repertório</a>
 
         <div class="theme-switcher-wrap">
           <button
@@ -121,21 +121,34 @@
       </header>
 
       <div class="auth-body">
-        <h1 class="auth-heading">Entrar</h1>
+        <h1 class="auth-heading">Entrar como admin</h1>
 
         <p id="login-notice" class="notice-msg" hidden></p>
 
-        <form id="form-login" class="auth-form" autocomplete="on" novalidate>
-          <div id="admin-fields" class="input-row-2" hidden>
+        <form id="form-login" class="auth-form" autocomplete="on">
+          <div id="admin-fields" class="input-row-2">
             <label class="line-field">
               <span>E-mail do admin</span>
-              <input type="email" id="login-email" placeholder="admin@ministerio.com" autocomplete="email" />
+              <input
+                type="email"
+                id="login-email"
+                placeholder="admin@ministerio.com"
+                autocomplete="email"
+                required
+                autofocus
+              />
             </label>
 
             <label class="line-field">
               <span>Senha</span>
               <div class="pass-wrap">
-                <input type="password" id="login-pass" placeholder="••••••••" autocomplete="current-password" />
+                <input
+                  type="password"
+                  id="login-pass"
+                  placeholder="••••••••"
+                  autocomplete="current-password"
+                  required
+                />
                 <button type="button" class="toggle-pass" data-target="login-pass" aria-label="Mostrar senha">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -152,9 +165,9 @@
               <span>Lembrar de mim</span>
             </label>
 
-            <button type="button" id="btn-toggle-admin" class="visitor-link">
-              Entrar como admin
-            </button>
+            <a href="dashboard.html" class="visitor-link">
+              Voltar para visitante
+            </a>
           </div>
 
           <p id="login-feedback" class="feedback-msg" hidden></p>
@@ -177,15 +190,11 @@
   <script>
     (() => {
       const form = document.getElementById('form-login');
-      const adminFields = document.getElementById('admin-fields');
-      const btnToggleAdmin = document.getElementById('btn-toggle-admin');
       const btnSubmit = document.getElementById('btn-submit-login');
       const emailInput = document.getElementById('login-email');
       const passInput = document.getElementById('login-pass');
       const rememberCheck = document.getElementById('remember-me');
       const feedback = document.getElementById('login-feedback');
-
-      let adminMode = false;
 
       const setFeedback = (msg) => {
         if (!feedback) return;
@@ -203,30 +212,9 @@
         }
       };
 
-      btnToggleAdmin.addEventListener('click', () => {
-        adminMode = !adminMode;
-        adminFields.hidden = !adminMode;
-        emailInput.required = adminMode;
-        passInput.required = adminMode;
-        btnToggleAdmin.textContent = adminMode ? 'Voltar para visitante' : 'Entrar como admin';
-        btnSubmit.querySelector('span').textContent = adminMode ? 'ADMIN' : 'ENTRAR';
-        setFeedback('');
-        if (adminMode) emailInput.focus();
-      });
-
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         setFeedback('');
-
-        if (!adminMode) {
-          saveSession({
-            mode: 'visitor',
-            name: 'Visitante',
-            roles: ['Somente leitura']
-          });
-          location.replace('dashboard.html');
-          return;
-        }
 
         const email = (emailInput.value || '').trim();
         const password = passInput.value || '';

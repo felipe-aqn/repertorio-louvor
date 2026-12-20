@@ -6,7 +6,13 @@
   const sdk = window.supabase;
   const client =
     sdk && typeof sdk.createClient === 'function'
-      ? sdk.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+      ? sdk.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+          }
+        })
       : null;
 
   const state = {
@@ -15,21 +21,33 @@
     role: 'guest' // 'guest' | 'member' | 'admin'
   };
 
-  async function refreshSession() {
-    if (!client) return state;
-    const { data, error } = await client.auth.getSession();
-    if (error) return state;
-    state.user = data?.session?.user || null;
-    state.role = 'guest';
+  async function resolveRole(userId) {
+    if (!client || !userId) return 'guest';
+    const { data: prof, error } = await client
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .maybeSingle();
 
-    if (state.user) {
-      const { data: prof } = await client
-        .from('profiles')
-        .select('role')
-        .eq('id', state.user.id)
-        .maybeSingle();
-      state.role = prof?.role === 'admin' ? 'admin' : 'member';
+    if (error) {
+      console.warn('Falha ao consultar role em profiles:', error.message);
+      return 'member';
     }
+    return prof?.role === 'admin' ? 'admin' : 'member';
+  }
+
+  async function refreshSession(sessionOverride = undefined) {
+    if (!client) return state;
+
+    let session = sessionOverride;
+    if (session === undefined) {
+      const { data, error } = await client.auth.getSession();
+      if (error) return state;
+      session = data?.session || null;
+    }
+
+    state.user = session?.user || null;
+    state.role = state.user ? await resolveRole(state.user.id) : 'guest';
     return state;
   }
 
@@ -37,7 +55,7 @@
     if (!client) throw new Error('Supabase não inicializado.');
     const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) throw error;
-    await refreshSession();
+    await refreshSession(data?.session || null);
     return data.user;
   }
 
@@ -45,15 +63,16 @@
     if (!client) throw new Error('Supabase não inicializado.');
     const { data, error } = await client.auth.signUp({ email, password });
     if (error) throw error;
-    await refreshSession();
+    await refreshSession(data?.session || null);
     return data.user;
   }
 
   async function signOut() {
     if (!client) return;
-    await client.auth.signOut();
+    const { error } = await client.auth.signOut();
     state.user = null;
     state.role = 'guest';
+    if (error) throw error;
   }
 
   async function fetchCatalog() {
@@ -70,12 +89,12 @@
   async function saveCatalog(db) {
     if (!client || state.role !== 'admin') return false;
     const payload = {
-      songs: db.songs || [],
-      ministers: db.ministers || [],
-      types: db.types || [],
-      categories: db.categories || [],
-      panelConfig: db.panelConfig || {},
-      setlists: db.setlists || []
+      songs: Array.isArray(db?.songs) ? db.songs : [],
+      ministers: Array.isArray(db?.ministers) ? db.ministers : [],
+      types: Array.isArray(db?.types) ? db.types : [],
+      categories: Array.isArray(db?.categories) ? db.categories : [],
+      panelConfig: db?.panelConfig && typeof db.panelConfig === 'object' ? db.panelConfig : {},
+      setlists: Array.isArray(db?.setlists) ? db.setlists : []
     };
     const { error } = await client
       .from('app_catalog')
@@ -121,8 +140,8 @@
     saveUserPlaylists,
     onAuthStateChange(cb) {
       if (!client) return;
-      client.auth.onAuthStateChange(async () => {
-        await refreshSession();
+      client.auth.onAuthStateChange(async (_event, session) => {
+        await refreshSession(session || null);
         if (typeof cb === 'function') cb(state);
       });
     }

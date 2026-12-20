@@ -1056,6 +1056,20 @@ button {
     z-index: 95;
   }
 
+  .header-actions {
+    display: flex !important;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .burger-menu-btn {
+    display: inline-flex;
+    position: relative;
+    z-index: 95;
+    margin-left: auto !important;
+  }
+
   /* Menu de 3 tracinhos (.nav-drawer) e popover de paleta (.theme-popover) no celular/tablet */
   .nav-drawer {
     position: fixed !important;
@@ -1635,4 +1649,27 @@ body.glass-off .pl-track-row {
     width: 120px;
     min-width: 120px;
   }
+}
+
+/* =========================================================
+   MODO VISITANTE: OCULTAR ACESSO RÁPIDO E CONTROLES ADMIN
+   ========================================================= */
+body.is-visitor #left-sidebar,
+body.is-visitor .sidebar-left,
+body.is-visitor #toggle-left-sidebar,
+body.is-visitor .admin-only,
+body:not(.is-cloud-admin) .admin-only {
+  display: none !important;
+}
+
+/* =========================================================
+   MODO VISITANTE: MOSTRAR APENAS REPERTÓRIO, PLAYLISTS E MINISTROS
+   ========================================================= */
+body.is-visitor [data-tab="culto"],
+body.is-visitor [data-tab="ensaio"],
+body.is-visitor [data-tab="painel"],
+body.is-visitor #panel-culto,
+body.is-visitor #panel-ensaio,
+body.is-visitor #panel-painel {
+  display: none !important;
 }

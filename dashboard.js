@@ -2,6 +2,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const $ = (id) => document.getElementById(id);
 
   const STYLES = ['Celebração', 'Adoração', 'Congregacional', 'Pentecostal', 'Avivados'];
+  const DEFAULT_TYPES = ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'];
   const GENERIC_COVER_URL = '';
   const LAST_SONG_KEY = 'atrio_last_song_id';
   const DATA_KEY = 'atrio_data';
@@ -12,12 +13,14 @@ document.addEventListener('DOMContentLoaded', () => {
     ministerSize: 'large',
     showMinisterKey: true,
     showNowPlaying: false,
-    glassEffect: true
+    glassEffect: true,
+    hiddenFilters: [],
+    hiddenStyles: []
   };
 
   const DEFAULT_CATEGORIES = [
     { id: 'style', name: 'Estilos', field: 'style', options: [...STYLES], deletable: false },
-    { id: 'type', name: 'Tipos de louvor', field: 'type', options: ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'], deletable: false }
+    { id: 'type', name: 'Tipos de louvor', field: 'type', options: [...DEFAULT_TYPES], deletable: false }
   ];
 
   function safeParse(raw) {
@@ -94,37 +97,103 @@ document.addEventListener('DOMContentLoaded', () => {
   const db = core.loadJson(DATA_KEY, {
     songs: [],
     ministers: [],
-    types: ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'],
+    types: [...DEFAULT_TYPES],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, options: [...c.options] })),
     panelConfig: { ...DEFAULT_PANEL_CONFIG },
     playlists: [{ id: 'fav', name: 'Favoritas', desc: 'Músicas que mais toco', ids: [] }],
     setlists: [{ id: 'dom', name: 'Domingo Manhã', ids: [] }]
   });
 
+  const cleanList = (arr) =>
+    [...new Set((Array.isArray(arr) ? arr : []).map((o) => String(o || '').trim()).filter(Boolean))];
+
+  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  const isStyleHidden = (val) => {
+    const target = norm(val);
+    if (!target) return false;
+    return (db.panelConfig?.hiddenStyles || []).some((hStyle) => norm(hStyle) === target);
+  };
+
+  const getSongTypes = (s) => {
+    if (!s) return [];
+    const raw = [];
+    if (Array.isArray(s.types)) raw.push(...s.types);
+    if (typeof s.type === 'string' && s.type.trim()) {
+      raw.push(...s.type.split(/\s*[,/|;]\s*/));
+    }
+    return cleanList(raw);
+  };
+
+  const hasSongType = (s, target) => {
+    const t = String(target || '').trim();
+    if (!t) return true;
+    return getSongTypes(s).includes(t);
+  };
+
+  const getSongExtra = (s, field) => String(s?.extras?.[field] || '').trim();
+
   function ensureCategoriesSchema() {
     if (!Array.isArray(db.categories)) {
       db.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c, options: [...c.options] }));
     }
+
+    const songTypes = db.songs.flatMap((s) => getSongTypes(s));
+    const songStyles = db.songs.map((s) => s?.style).filter((st) => st && !isStyleHidden(st));
+
     db.categories.forEach((cat, idx) => {
       cat.id = cat.id || (idx === 0 ? 'style' : idx === 1 ? 'type' : 'cat_' + idx);
       cat.name = (cat.name || 'Categoria').trim();
       if (!cat.field) {
         cat.field = cat.id === 'style' ? 'style' : cat.id === 'type' ? 'type' : 'extra_' + cat.id;
       }
-      cat.options = Array.isArray(cat.options)
-        ? [...new Set(cat.options.map((o) => String(o || '').trim()).filter(Boolean))]
-        : [];
-      if (cat.id === 'type' || cat.field === 'type') {
+      if (typeof cat.deletable !== 'boolean') {
+        cat.deletable = !(cat.field === 'style' || cat.field === 'type');
+      }
+
+      if (cat.field === 'type') {
+        cat.options = cleanList([...cat.options, ...db.types, ...songTypes]);
         db.types = [...cat.options];
+      } else if (cat.field === 'style') {
+        cat.options = cleanList([...STYLES, ...cat.options, ...songStyles])
+          .filter((opt) => !isStyleHidden(opt));
+      } else {
+        const songExtras = db.songs.map((s) => getSongExtra(s, cat.field));
+        cat.options = cleanList([...cat.options, ...songExtras]);
       }
     });
+
+    if (!db.categories.some((c) => c.field === 'style')) {
+      db.categories.unshift({
+        id: 'style',
+        name: 'Estilos',
+        field: 'style',
+        options: cleanList([...STYLES, ...songStyles]).filter((opt) => !isStyleHidden(opt)),
+        deletable: false
+      });
+    }
+
+    if (!db.categories.some((c) => c.field === 'type')) {
+      db.categories.splice(1, 0, {
+        id: 'type',
+        name: 'Tipos de louvor',
+        field: 'type',
+        options: cleanList([...DEFAULT_TYPES, ...db.types, ...songTypes]),
+        deletable: false
+      });
+    }
   }
 
   function normalizeDbShape() {
     db.songs = Array.isArray(db.songs) ? db.songs : [];
     db.ministers = Array.isArray(db.ministers) ? db.ministers : [];
-    db.types = Array.isArray(db.types) ? db.types : ['Abertura', 'Adoração', 'Celebração', 'Oferta', 'Ceia'];
-    db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...(db.panelConfig || {}) };
+    db.types = Array.isArray(db.types) ? db.types : [...DEFAULT_TYPES];
+    db.panelConfig = {
+      ...DEFAULT_PANEL_CONFIG,
+      ...(db.panelConfig || {}),
+      hiddenFilters: cleanList(db.panelConfig?.hiddenFilters),
+      hiddenStyles: cleanList(db.panelConfig?.hiddenStyles)
+    };
     db.playlists = Array.isArray(db.playlists) && db.playlists.length
       ? db.playlists
       : [{ id: 'fav', name: 'Favoritas', desc: 'Músicas que mais toco', ids: [] }];
@@ -134,16 +203,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
     ensureCategoriesSchema();
 
+    db.songs.forEach((s) => {
+      const merged = getSongTypes(s);
+      s.types = merged;
+      s.type = merged[0] || '';
+      if (s.style && isStyleHidden(s.style)) s.style = '';
+      if (!s.extras || typeof s.extras !== 'object') s.extras = {};
+    });
+
     db.ministers.forEach((m) => {
       if (typeof m.hiddenInRepertoire !== 'boolean') m.hiddenInRepertoire = false;
       if (m.status !== 'active' && m.status !== 'other') m.status = 'active';
+      if (!m.photo && m.avatar) m.photo = m.avatar;
     });
   }
 
   normalizeDbShape();
 
-  const getStyleCat = () => db.categories.find((c) => c.id === 'style' || c.field === 'style');
-  const getTypeCat = () => db.categories.find((c) => c.id === 'type' || c.field === 'type');
+  const getStyleCat = () => db.categories.find((c) => c.field === 'style');
+  const getTypeCat = () => db.categories.find((c) => c.field === 'type');
+  const getExtraCats = () => db.categories.filter((c) => c.field !== 'style' && c.field !== 'type');
+  const isFilterHidden = (key) => db.panelConfig.hiddenFilters.includes(key);
 
   let cloudSyncTimer = null;
   let isHydratingCloud = false;
@@ -275,9 +355,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const initials = (n) =>
     (n || '?').trim().split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
-  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const minOf = (id) => db.ministers.find((m) => m.id === id);
   const videoId = (u) => ((u || '').match(/(?:youtu\.be\/|[?&]v=|shorts\/|live\/|embed\/)([\w-]{11})/) || [])[1];
+  const isYouTubeThumbUrl = (u) => /(?:i\.ytimg\.com|img\.youtube\.com)\/vi\//i.test(String(u || ''));
 
   const autoCoverCache = new Map();
   function buildAutoCover(title, style) {
@@ -371,13 +451,240 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function createSquareCropEditor({
+    initialSrc = '',
+    fallbackSrc = '',
+    placeholderText = 'Sem imagem',
+    urlPlaceholder = 'URL da imagem (opcional)',
+    showUrlInput = true,
+    outputSize = 512,
+    quality = 0.84,
+    circleMask = false
+  } = {}) {
+    let draft = initialSrc || '';
+    let cropImg = null;
+    let cropDirty = false;
+    let cropState = { zoom: 1, x: 0, y: 0 };
+
+    const urlInput = h('input', {
+      type: 'url',
+      placeholder: urlPlaceholder,
+      value: /^https?:\/\//.test(draft) && !isYouTubeThumbUrl(draft) ? draft : ''
+    });
+    const fileInput = h('input', { type: 'file', accept: 'image/*' });
+
+    const CROP_SIZE = 200;
+    const cropCanvas = h('canvas', {
+      width: CROP_SIZE,
+      height: CROP_SIZE,
+      style: `width:${CROP_SIZE}px;height:${CROP_SIZE}px;border-radius:${circleMask ? '50%' : '12px'};border:1px solid rgba(255,255,255,.16);background:#0f141e;cursor:grab;touch-action:none;flex-shrink:0;`
+    });
+    const cropCtx = cropCanvas.getContext('2d');
+
+    const zoomInput = h('input', { type: 'range', min: '1', max: '3', step: '0.05', value: '1', style: 'width:100%;' });
+    const zoomLabel = h('small', { style: 'opacity:.8;' }, 'Zoom: 1.00x');
+
+    function drawCropToCanvas(ctx, size, img, st) {
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = '#0f141e';
+      ctx.fillRect(0, 0, size, size);
+      if (!img) {
+        ctx.fillStyle = 'rgba(255,255,255,.45)';
+        ctx.font = '13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(placeholderText, size / 2, size / 2);
+        return;
+      }
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const baseScale = Math.max(size / iw, size / ih);
+      const scale = baseScale * st.zoom;
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const maxX = Math.max(0, (dw - size) / 2);
+      const maxY = Math.max(0, (dh - size) / 2);
+      st.x = Math.max(-maxX, Math.min(maxX, st.x));
+      st.y = Math.max(-maxY, Math.min(maxY, st.y));
+      const dx = (size - dw) / 2 + st.x;
+      const dy = (size - dh) / 2 + st.y;
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
+    function renderCrop() {
+      drawCropToCanvas(cropCtx, CROP_SIZE, cropImg, cropState);
+      zoomLabel.textContent = `Zoom: ${Number(cropState.zoom).toFixed(2)}x`;
+    }
+
+    async function setCropSource(src, markDirty = false) {
+      if (!src) {
+        cropImg = null;
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = markDirty;
+        renderCrop();
+        return;
+      }
+      try {
+        cropImg = await loadImageFromSrc(src);
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = markDirty;
+        renderCrop();
+      } catch {
+        toast('Não foi possível carregar a imagem para edição.');
+      }
+    }
+
+    let dragging = false, lastX = 0, lastY = 0;
+    cropCanvas.addEventListener('pointerdown', (e) => {
+      if (!cropImg) return;
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      cropCanvas.style.cursor = 'grabbing'; cropCanvas.setPointerCapture?.(e.pointerId);
+    });
+    cropCanvas.addEventListener('pointermove', (e) => {
+      if (!dragging || !cropImg) return;
+      cropState.x += e.clientX - lastX; cropState.y += e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY; cropDirty = true; renderCrop();
+    });
+    const stopDrag = () => { dragging = false; cropCanvas.style.cursor = 'grab'; };
+    cropCanvas.addEventListener('pointerup', stopDrag);
+    cropCanvas.addEventListener('pointercancel', stopDrag);
+    cropCanvas.addEventListener('pointerleave', stopDrag);
+    zoomInput.oninput = () => { cropState.zoom = parseFloat(zoomInput.value) || 1; cropDirty = true; renderCrop(); };
+
+    fileInput.onchange = async () => {
+      const f = fileInput.files?.[0];
+      if (!f) return;
+      try {
+        const dataUrl = await readFileAsDataUrl(f);
+        draft = dataUrl;
+        urlInput.value = '';
+        await setCropSource(dataUrl, true);
+      } catch { toast('Não foi possível ler o arquivo de imagem.'); }
+    };
+
+    urlInput.onchange = async () => {
+      const val = urlInput.value.trim();
+      draft = val;
+      if (val) await setCropSource(val, false);
+      else await setCropSource(fallbackSrc || '', false);
+    };
+
+    const centerBtn = h('button', {
+      type: 'button',
+      class: 'btn-ghost btn-sm',
+      onclick: () => {
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = Boolean(cropImg);
+        renderCrop();
+      }
+    }, 'Centralizar');
+
+    const clearBtn = h('button', {
+      type: 'button',
+      class: 'btn-ghost btn-sm btn-danger',
+      onclick: () => {
+        draft = '';
+        urlInput.value = '';
+        fileInput.value = '';
+        cropDirty = false;
+        setCropSource('', false);
+      }
+    }, 'Remover foto');
+
+    setCropSource(draft || fallbackSrc || '', false);
+
+    const view = h('div', { style: 'display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;' },
+      cropCanvas,
+      h('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1;min-width:190px;' },
+        fileInput,
+        showUrlInput ? urlInput : '',
+        zoomLabel,
+        zoomInput,
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;' }, centerBtn, clearBtn)
+      )
+    );
+
+    function resolveFinalValue({ ignoreYouTubeThumb = false } = {}) {
+      let finalVal = (urlInput.value.trim() || draft || '').trim();
+      if (ignoreYouTubeThumb && isYouTubeThumbUrl(finalVal) && !cropDirty) finalVal = '';
+      if (cropDirty && cropImg) {
+        try {
+          const out = document.createElement('canvas');
+          out.width = outputSize;
+          out.height = outputSize;
+          const ratio = outputSize / CROP_SIZE;
+          drawCropToCanvas(out.getContext('2d'), outputSize, cropImg, {
+            zoom: cropState.zoom,
+            x: cropState.x * ratio,
+            y: cropState.y * ratio
+          });
+          finalVal = out.toDataURL('image/jpeg', quality);
+        } catch {}
+      }
+      return finalVal;
+    }
+
+    return { view, resolveFinalValue };
+  }
+
+  function getYouTubeCoverCandidates(vid) {
+    if (!vid) return [];
+    return [
+      `https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`,
+      `https://i.ytimg.com/vi/${vid}/sddefault.jpg`,
+      `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+    ];
+  }
+
   function getSongCover(song) {
     if (!song) return GENERIC_COVER_URL.trim() || buildGenericAmbientCover();
     const custom = song.customCover || song.cover || '';
-    if (custom) return custom;
+    if (custom && !isYouTubeThumbUrl(custom)) return custom;
     const vid = videoId(song.url);
-    if (vid) return `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
+    if (vid) return `https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`;
+    if (custom) return custom;
     return buildAutoCover(song.title, song.style);
+  }
+
+  function applySmartCoverFit(img, wrap, song) {
+    const vid = videoId(song?.url);
+    const custom = song?.customCover || song?.cover || '';
+    const hasCustom = Boolean(custom && !isYouTubeThumbUrl(custom));
+    const candidates = hasCustom ? [] : getYouTubeCoverCandidates(vid);
+    let idx = 0;
+
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      if (!w || !h) return;
+
+      if (!hasCustom && w === 120 && h === 90 && idx < candidates.length - 1) {
+        idx += 1;
+        img.src = candidates[idx];
+        return;
+      }
+
+      const ratio = w / h;
+      const isLetterboxThumb =
+        !hasCustom &&
+        Boolean(vid) &&
+        (ratio > 1.7 || (ratio >= 1.3 && ratio <= 1.36 && h <= 480));
+      wrap?.classList.toggle('has-letterbox', isLetterboxThumb);
+    };
+
+    img.onerror = () => {
+      if (!hasCustom && idx < candidates.length - 1) {
+        idx += 1;
+        img.src = candidates[idx];
+        return;
+      }
+      wrap?.classList.remove('has-letterbox');
+      img.onerror = null;
+      img.src = buildAutoCover(song?.title, song?.style);
+    };
   }
 
   function syncAmbientBackground() {
@@ -421,10 +728,16 @@ document.addEventListener('DOMContentLoaded', () => {
     toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2500);
   };
 
-  const avatar = (m, cls = 'avatar') =>
-    h('span', { class: cls }, m && m.photo ? h('img', { src: m.photo, alt: m.name || '' }) : initials(m ? m.name : session.name));
+  const avatar = (m, cls = 'avatar') => {
+    const photo = m?.photo || m?.avatar || '';
+    return h(
+      'span',
+      { class: cls },
+      photo ? h('img', { src: photo, alt: m?.name || '', style: 'width:100%;height:100%;object-fit:cover;display:block;' }) : initials(m ? m.name : session.name)
+    );
+  };
 
-  const F = { q: '', style: '', min: '', type: '', tone: '', forceMinisterId: '' };
+  const F = { q: '', style: '', min: '', type: '', tone: '', extras: {}, forceMinisterId: '' };
   let order = [];
   let activeRightSheetKind = '';
   let queueIds = null;
@@ -455,13 +768,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   function clearFilters() {
-    Object.assign(F, { q: '', style: '', min: '', type: '', tone: '', forceMinisterId: '' });
+    Object.assign(F, { q: '', style: '', min: '', type: '', tone: '', extras: {}, forceMinisterId: '' });
     if ($('q')) $('q').value = '';
     render();
   }
 
   function opts(sel, label, vals, currentVal) {
-    const unique = [...new Set(vals.filter(Boolean))];
+    const unique = cleanList(vals);
     sel.replaceChildren(h('option', { value: '' }, label), ...unique.map((v) => h('option', { value: v }, v)));
     sel.value = unique.includes(currentVal) ? currentVal : '';
   }
@@ -480,39 +793,69 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const t = (prompt('Nome do novo tipo de louvor:') || '').trim();
-    if (t && !db.types.includes(t)) {
-      db.types.push(t);
+    if (t) {
+      const typeCat = getTypeCat();
+      if (typeCat && !typeCat.options.includes(t)) typeCat.options.push(t);
+      if (!db.types.includes(t)) db.types.push(t);
+      ensureCategoriesSchema();
       await save({ immediate: true });
       render();
       toast('Tipo adicionado.');
     }
   };
 
+  function renderExtraFiltersBar() {
+    const filtersBar = document.querySelector('.filters-bar');
+    if (!filtersBar) return;
+    filtersBar.querySelectorAll('.extra-filter-select').forEach((el) => el.remove());
+
+    const anchor = $('add-type') || $('clear');
+    getExtraCats().forEach((cat) => {
+      if (isFilterHidden('cat_' + cat.field)) return;
+      const sel = h('select', { class: 'filter-select extra-filter-select' });
+      const vals = [...cat.options, ...db.songs.map((s) => getSongExtra(s, cat.field))];
+      opts(sel, cat.name, vals, F.extras[cat.field] || '');
+      sel.onchange = (e) => {
+        F.forceMinisterId = '';
+        F.extras[cat.field] = e.target.value;
+        renderSongs();
+      };
+      if (anchor && anchor.parentNode === filtersBar) filtersBar.insertBefore(sel, anchor);
+      else filtersBar.appendChild(sel);
+    });
+  }
+
+  function hasActiveFilters() {
+    const hasExtra = Object.values(F.extras || {}).some(Boolean);
+    return Boolean(F.q || F.style || F.min || F.type || F.tone || hasExtra || F.forceMinisterId);
+  }
+
   function visibleSongs() {
     const q = norm(F.q);
     const posMap = new Map(order.map((id, i) => [id, i]));
     const forcedMin = F.forceMinisterId ? minOf(F.forceMinisterId) : null;
+    const extraCats = getExtraCats();
 
     return db.songs
       .filter((s) => {
         const m = minOf(s.ministerId);
-        if (forcedMin) {
-          if (s.ministerId !== forcedMin.id) return false;
-          return (
-            (!q || norm([s.title, s.key, s.style, m && m.name, s.type, s.note].join(' ')).includes(q)) &&
-            (!F.style || s.style === F.style) &&
-            (!F.type || s.type === F.type) &&
-            (!F.tone || (s.key || '').trim() === F.tone)
-          );
-        }
-        if (m && m.hiddenInRepertoire) return false;
-        return (
-          (!q || norm([s.title, s.key, s.style, m && m.name, s.type, s.note].join(' ')).includes(q)) &&
+        const typesText = getSongTypes(s).join(' ');
+        const extrasText = extraCats.map((c) => getSongExtra(s, c.field)).join(' ');
+        const matchesExtras = extraCats.every((c) => {
+          const picked = F.extras[c.field];
+          return !picked || getSongExtra(s, c.field) === picked;
+        });
+
+        const matchesCommon =
+          (!q || norm([s.title, s.key, s.style, m && m.name, typesText, extrasText, s.note].join(' ')).includes(q)) &&
           (!F.style || s.style === F.style) &&
-          (!F.min || s.ministerId === F.min) &&
-          (!F.type || s.type === F.type) &&
-          (!F.tone || (s.key || '').trim() === F.tone)
-        );
+          (!F.type || hasSongType(s, F.type)) &&
+          (!F.tone || (s.key || '').trim() === F.tone) &&
+          matchesExtras;
+
+        if (forcedMin) return s.ministerId === forcedMin.id && matchesCommon;
+        if (m && m.hiddenInRepertoire) return false;
+        return (!F.min || s.ministerId === F.min) && matchesCommon;
       })
       .sort((a, b) => (posMap.get(a.id) ?? 0) - (posMap.get(b.id) ?? 0));
   }
@@ -559,24 +902,32 @@ document.addEventListener('DOMContentLoaded', () => {
     const m = minOf(s.ministerId);
     const isCurrent = cur && cur.id === s.id;
     const ytId = videoId(s.url);
+    const songTypes = getSongTypes(s);
+    const typeBadge = songTypes.length
+      ? songTypes.length > 1
+        ? `${songTypes[0]} +${songTypes.length - 1}`
+        : songTypes[0]
+      : 'Louvor';
+
     const coverImg = h('img', { src: getSongCover(s), alt: s.title, loading: 'lazy' });
-    coverImg.onerror = () => { coverImg.src = buildAutoCover(s.title, s.style); };
+    const coverWrap = h(
+      'div',
+      { class: 'song-cover-wrap' },
+      coverImg,
+      h(
+        'div',
+        { class: 'song-cover-badges' },
+        h('span', { class: 'cover-pill', title: songTypes.join(', ') }, typeBadge),
+        s.key ? h('span', { class: 'cover-pill' }, 'Tom ' + s.key) : s.style ? h('span', { class: 'cover-pill' }, s.style) : ''
+      ),
+      h('button', { type: 'button', class: 'cover-play-fab', title: 'Tocar ' + s.title, onclick: () => play(s) }, isCurrent ? '⏸' : '▶')
+    );
+    applySmartCoverFit(coverImg, coverWrap, s);
 
     return h(
       'article',
       { class: 'spotify-song-card' + (isCurrent ? ' is-playing' : '') },
-      h(
-        'div',
-        { class: 'song-cover-wrap' },
-        coverImg,
-        h(
-          'div',
-          { class: 'song-cover-badges' },
-          h('span', { class: 'cover-pill' }, s.type || 'Louvor'),
-          s.key ? h('span', { class: 'cover-pill' }, 'Tom ' + s.key) : s.style ? h('span', { class: 'cover-pill' }, s.style) : ''
-        ),
-        h('button', { type: 'button', class: 'cover-play-fab', title: 'Tocar ' + s.title, onclick: () => play(s) }, isCurrent ? '⏸' : '▶')
-      ),
+      coverWrap,
       h('div', { class: 'spotify-song-info' }, h('h4', { title: s.title }, s.title), h('small', {}, [m ? m.name : 'Sem ministro', s.key ? 'Tom ' + s.key : ''].filter(Boolean).join(' · '))),
       h(
         'div',
@@ -631,9 +982,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const mode = db.panelConfig.groupBy || 'style';
-    const isFiltering = Boolean(F.q || F.style || F.min || F.type || F.tone || F.forceMinisterId);
-
-    if (isFiltering || mode === 'grid') {
+    if (hasActiveFilters() || mode === 'grid') {
       const kids = [];
       if (forcedMin) {
         kids.push(
@@ -649,14 +998,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const groups = new Map();
-    const fieldKey = mode === 'type' ? 'type' : 'style';
-    const orderedKeys = mode === 'type' ? [...db.types] : [...STYLES];
-    orderedKeys.forEach((k) => groups.set(k, []));
-    list.forEach((song) => {
-      const label = (song[fieldKey] || '').trim() || 'Outros';
-      if (!groups.has(label)) groups.set(label, []);
-      groups.get(label).push(song);
-    });
+    if (mode === 'type') {
+      const orderedKeys = cleanList(db.types);
+      orderedKeys.forEach((k) => groups.set(k, []));
+      list.forEach((song) => {
+        const types = getSongTypes(song);
+        if (!types.length) {
+          if (!groups.has('Outros')) groups.set('Outros', []);
+          groups.get('Outros').push(song);
+          return;
+        }
+        types.forEach((label) => {
+          if (!groups.has(label)) groups.set(label, []);
+          groups.get(label).push(song);
+        });
+      });
+    } else {
+      const styleCat = getStyleCat();
+      const orderedKeys = cleanList([...STYLES, ...(styleCat?.options || [])])
+        .filter((opt) => !isStyleHidden(opt));
+      orderedKeys.forEach((k) => groups.set(k, []));
+      list.forEach((song) => {
+        const rawStyle = (song.style || '').trim();
+        const label = rawStyle && !isStyleHidden(rawStyle) ? rawStyle : 'Outros';
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(song);
+      });
+    }
 
     const shelves = [];
     groups.forEach((items, label) => {
@@ -699,11 +1067,20 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const coverSrc = getSongCover(cur);
-    if (discBox) discBox.replaceChildren(h('img', { src: coverSrc, alt: cur.title }));
-    if (rsCover) rsCover.replaceChildren(h('img', { src: coverSrc, alt: cur.title }));
+    if (discBox) {
+      const discImg = h('img', { src: coverSrc, alt: cur.title });
+      applySmartCoverFit(discImg, discBox, cur);
+      discBox.replaceChildren(discImg);
+    }
+    if (rsCover) {
+      const rsImg = h('img', { src: coverSrc, alt: cur.title });
+      applySmartCoverFit(rsImg, rsCover, cur);
+      rsCover.replaceChildren(rsImg);
+    }
     const m = minOf(cur.ministerId);
+    const typesLabel = getSongTypes(cur).join(', ');
     if (rsTitle) rsTitle.textContent = cur.title;
-    if (rsSub) rsSub.textContent = [m?.name, cur.key ? 'Tom ' + cur.key : '', cur.style, cur.type].filter(Boolean).join(' · ') || 'Átrio';
+    if (rsSub) rsSub.textContent = [m?.name, cur.key ? 'Tom ' + cur.key : '', cur.style, typesLabel].filter(Boolean).join(' · ') || 'Átrio';
     if (rsDesc) { rsDesc.textContent = cur.note || ''; rsDesc.hidden = !cur.note; }
     const toggleSheet = (kind) => { activeRightSheetKind = activeRightSheetKind === kind ? '' : kind; renderInlineSheet(); };
     if ($('rs-cifra')) { $('rs-cifra').disabled = false; $('rs-cifra').onclick = () => toggleSheet('cifra'); }
@@ -746,6 +1123,40 @@ document.addEventListener('DOMContentLoaded', () => {
     );
   }
 
+  function applyCategoryRenameToSongs(cat, oldVal, newVal) {
+    if (cat.field === 'style') {
+      db.songs.forEach((s) => { if (s.style === oldVal) s.style = newVal; });
+      if (F.style === oldVal) F.style = newVal;
+    } else if (cat.field === 'type') {
+      db.songs.forEach((s) => {
+        const nextTypes = cleanList(getSongTypes(s).map((t) => (t === oldVal ? newVal : t)));
+        s.types = nextTypes;
+        s.type = nextTypes[0] || '';
+      });
+      if (F.type === oldVal) F.type = newVal;
+    } else {
+      db.songs.forEach((s) => { if (s.extras?.[cat.field] === oldVal) s.extras[cat.field] = newVal; });
+      if (F.extras[cat.field] === oldVal) F.extras[cat.field] = newVal;
+    }
+  }
+
+  function applyCategoryRemoveToSongs(cat, val) {
+    if (cat.field === 'style') {
+      db.songs.forEach((s) => { if (s.style === val) s.style = ''; });
+      if (F.style === val) F.style = '';
+    } else if (cat.field === 'type') {
+      db.songs.forEach((s) => {
+        const nextTypes = getSongTypes(s).filter((t) => t !== val);
+        s.types = nextTypes;
+        s.type = nextTypes[0] || '';
+      });
+      if (F.type === val) F.type = '';
+    } else {
+      db.songs.forEach((s) => { if (s.extras?.[cat.field] === val) delete s.extras[cat.field]; });
+      if (F.extras[cat.field] === val) F.extras[cat.field] = '';
+    }
+  }
+
   function renderPanelControl() {
     const root = $('panel-ctrl-root');
     if (!root || !isCloudAdmin()) return;
@@ -765,9 +1176,162 @@ document.addEventListener('DOMContentLoaded', () => {
       if (ok) toast('Organização atualizada.');
     };
 
+    const toggleGlass = h('input', { type: 'checkbox' });
+    toggleGlass.checked = Boolean(cfg.glassEffect);
+    toggleGlass.onchange = async () => { cfg.glassEffect = toggleGlass.checked; applyPanelConfig(); await save({ immediate: true }); };
+
+    const toggleMinKey = h('input', { type: 'checkbox' });
+    toggleMinKey.checked = Boolean(cfg.showMinisterKey);
+    toggleMinKey.onchange = async () => { cfg.showMinisterKey = toggleMinKey.checked; render(); await save({ immediate: true }); };
+
+    const fixedFilters = [
+      { key: 'style', label: 'Filtro de Estilos', reset: () => { F.style = ''; } },
+      { key: 'type', label: 'Filtro de Tipos de louvor', reset: () => { F.type = ''; } },
+      { key: 'min', label: 'Filtro de Ministros', reset: () => { F.min = ''; } },
+      { key: 'tone', label: 'Filtro de Tons', reset: () => { F.tone = ''; } },
+      ...getExtraCats().map((c) => ({ key: 'cat_' + c.field, label: `Filtro: ${c.name}`, reset: () => { delete F.extras[c.field]; } }))
+    ];
+
+    const filterVisibilityCard = h(
+      'div',
+      { class: 'ctrl-card' },
+      h('h3', {}, 'Visibilidade dos Filtros'),
+      h('p', {}, 'Oculte filtros que você não usa sem apagar os dados das músicas.'),
+      ...fixedFilters.map((item) => {
+        const hidden = isFilterHidden(item.key);
+        return h(
+          'div',
+          { class: 'culto-item' },
+          h('span', {}, `${item.label} ${hidden ? '(oculto)' : '(visível)'}`),
+          h('button', {
+            type: 'button', class: 'btn-ghost btn-sm',
+            onclick: async () => {
+              if (hidden) cfg.hiddenFilters = cfg.hiddenFilters.filter((k) => k !== item.key);
+              else { cfg.hiddenFilters = cleanList([...cfg.hiddenFilters, item.key]); item.reset(); }
+              render(); renderPanelControl(); await save({ immediate: true });
+            }
+          }, hidden ? 'Mostrar' : 'Ocultar')
+        );
+      })
+    );
+
+    const newCatNameInput = h('input', { type: 'text', placeholder: 'Nome da nova filtragem (ex.: Momento, Idioma)' });
+    const newCatOptionsInput = h('input', { type: 'text', placeholder: 'Opções separadas por vírgula (opcional)' });
+    const createCatCard = h(
+      'div',
+      { class: 'ctrl-card' },
+      h('h3', {}, 'Criar Nova Filtragem'),
+      newCatNameInput,
+      newCatOptionsInput,
+      h('button', {
+        type: 'button', class: 'btn-primary',
+        onclick: async () => {
+          const name = newCatNameInput.value.trim();
+          if (!name) { toast('Informe o nome da filtragem.'); return; }
+          const slug = norm(name).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || uid();
+          const field = 'extra_' + slug + '_' + uid().slice(-2);
+          db.categories.push({ id: field, name, field, options: cleanList(newCatOptionsInput.value.split(',')), deletable: true });
+          ensureCategoriesSchema();
+          newCatNameInput.value = ''; newCatOptionsInput.value = '';
+          render(); renderPanelControl(); await save({ immediate: true });
+          toast(`Filtragem "${name}" criada.`);
+        }
+      }, '+ Criar filtragem')
+    );
+
+    const catCards = db.categories.map((cat) => {
+      const addOptInput = h('input', { type: 'text', placeholder: `Nova opção em ${cat.name}...` });
+      const optionRows = cat.options.map((optVal) =>
+        h(
+          'div',
+          { class: 'culto-item' },
+          h('span', {}, optVal),
+          h(
+            'div',
+            { class: 'song-link-group' },
+            h('button', {
+              type: 'button', class: 'btn-ghost btn-sm',
+              onclick: async () => {
+                const next = (prompt(`Renomear "${optVal}" em ${cat.name}:`, optVal) || '').trim();
+                if (!next || next === optVal) return;
+                if (cat.field === 'style') {
+                  cfg.hiddenStyles = cfg.hiddenStyles.filter((hStyle) => norm(hStyle) !== norm(optVal) && norm(hStyle) !== norm(next));
+                }
+                cat.options = cleanList(cat.options.map((o) => (o === optVal ? next : o)));
+                if (cat.field === 'type') db.types = [...cat.options];
+                applyCategoryRenameToSongs(cat, optVal, next);
+                ensureCategoriesSchema(); render(); renderPanelControl(); await save({ immediate: true });
+              }
+            }, 'Editar'),
+            h('button', {
+              type: 'button', class: 'btn-ghost btn-sm btn-danger',
+              onclick: async () => {
+                if (!confirm(`Remover "${optVal}" de ${cat.name}?`)) return;
+                if (cat.field === 'style') {
+                  cfg.hiddenStyles = cleanList([...cfg.hiddenStyles, optVal]);
+                }
+                cat.options = cat.options.filter((o) => o !== optVal);
+                if (cat.field === 'type') db.types = [...cat.options];
+                applyCategoryRemoveToSongs(cat, optVal);
+                ensureCategoriesSchema(); render(); renderPanelControl(); await save({ immediate: true });
+                toast(`"${optVal}" removido.`);
+              }
+            }, 'Excluir')
+          )
+        )
+      );
+
+      return h(
+        'div',
+        { class: 'ctrl-card' },
+        h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' },
+          h('h3', {}, cat.name),
+          h('div', { class: 'song-link-group' },
+            h('button', {
+              type: 'button', class: 'btn-ghost btn-sm',
+              onclick: async () => {
+                const nextName = (prompt('Novo nome da filtragem:', cat.name) || '').trim();
+                if (!nextName) return;
+                cat.name = nextName; render(); renderPanelControl(); await save({ immediate: true });
+              }
+            }, 'Renomear'),
+            cat.deletable ? h('button', {
+              type: 'button', class: 'btn-ghost btn-sm btn-danger',
+              onclick: async () => {
+                if (!confirm(`Excluir toda a filtragem "${cat.name}"?`)) return;
+                db.categories = db.categories.filter((c) => c.field !== cat.field);
+                delete F.extras[cat.field];
+                cfg.hiddenFilters = cfg.hiddenFilters.filter((k) => k !== 'cat_' + cat.field);
+                db.songs.forEach((s) => { if (s.extras) delete s.extras[cat.field]; });
+                render(); renderPanelControl(); await save({ immediate: true });
+              }
+            }, 'Excluir filtragem') : ''
+          )
+        ),
+        h('div', { style: 'display:flex;gap:8px;' },
+          addOptInput,
+          h('button', {
+            type: 'button', class: 'btn-chip',
+            onclick: async () => {
+              const v = addOptInput.value.trim();
+              if (!v) return;
+              if (cat.field === 'style') {
+                cfg.hiddenStyles = cfg.hiddenStyles.filter((hStyle) => norm(hStyle) !== norm(v));
+              }
+              cat.options = cleanList([...cat.options, v]);
+              if (cat.field === 'type') db.types = [...cat.options];
+              addOptInput.value = ''; render(); renderPanelControl(); await save({ immediate: true });
+            }
+          }, '+ Add')
+        ),
+        h('div', { class: 'pl-modal-list' }, ...(optionRows.length ? optionRows : [h('div', { class: 'empty' }, 'Nenhuma opção cadastrada.')]))
+      );
+    });
+
     root.replaceChildren(
       h('div', { class: 'ctrl-grid' },
-        h('div', { class: 'ctrl-card' }, h('h3', {}, 'Organização do Repertório'), groupSelect)
+        h('div', { class: 'ctrl-card' }, h('h3', {}, 'Organização e Aparência'), groupSelect, h('label', { class: 'ctrl-toggle' }, h('span', {}, 'Efeito vidro (blur)'), toggleGlass), h('label', { class: 'ctrl-toggle' }, h('span', {}, 'Mostrar tom nos ministros'), toggleMinKey)),
+        createCatCard, filterVisibilityCard, ...catCards
       )
     );
   }
@@ -781,34 +1345,41 @@ document.addEventListener('DOMContentLoaded', () => {
     const typeCat = getTypeCat();
 
     if ($('f-key')) {
-      if (styleCat) {
-        $('f-key').hidden = false;
-        opts($('f-key'), `Todos os ${styleCat.name.toLowerCase()}`, [...styleCat.options, ...db.songs.map((s) => s.style)], F.style);
-      } else {
-        F.style = '';
-        $('f-key').hidden = true;
-      }
+      const hidden = !styleCat || isFilterHidden('style');
+      $('f-key').hidden = hidden;
+      if (!hidden) {
+        const styleVals = [...styleCat.options, ...db.songs.map((s) => s.style)].filter((v) => !isStyleHidden(v));
+        opts($('f-key'), `Todos os ${styleCat.name.toLowerCase()}`, styleVals, F.style);
+      } else F.style = '';
     }
 
     if ($('f-type')) {
-      if (typeCat) {
-        $('f-type').hidden = false;
-        opts($('f-type'), typeCat.name, [...typeCat.options, ...db.songs.map((s) => s.type)], F.type);
-      } else {
-        F.type = '';
-        $('f-type').hidden = true;
-      }
+      const hidden = !typeCat || isFilterHidden('type');
+      $('f-type').hidden = hidden;
+      if (!hidden) opts($('f-type'), typeCat.name, [...typeCat.options, ...db.types, ...db.songs.flatMap((s) => getSongTypes(s))], F.type);
+      else F.type = '';
     }
 
     if ($('f-tone')) {
-      const tones = [...new Set(db.songs.map((s) => (s.key || '').trim()).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b));
-      opts($('f-tone'), 'Todos os tons', tones, F.tone);
+      const hidden = isFilterHidden('tone');
+      $('f-tone').hidden = hidden;
+      if (!hidden) {
+        const tones = [...new Set(db.songs.map((s) => (s.key || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        opts($('f-tone'), 'Todos os tons', tones, F.tone);
+      } else F.tone = '';
     }
 
     const repertoireMinisters = db.ministers.filter((m) => !m.hiddenInRepertoire);
-    $('f-min').replaceChildren(h('option', { value: '' }, 'Todos os ministros'), ...repertoireMinisters.map((m) => h('option', { value: m.id }, m.name)));
-    $('f-min').value = F.min;
+    if ($('f-min')) {
+      const hidden = isFilterHidden('min');
+      $('f-min').hidden = hidden;
+      if (!hidden) {
+        $('f-min').replaceChildren(h('option', { value: '' }, 'Todos os ministros'), ...repertoireMinisters.map((m) => h('option', { value: m.id }, m.name)));
+        $('f-min').value = F.min;
+      } else F.min = '';
+    }
+
+    renderExtraFiltersBar();
 
     if (order.length !== db.songs.length || !db.songs.every((s) => order.includes(s.id))) {
       order = db.songs.map((s) => s.id).sort(() => Math.random() - 0.5);
@@ -847,197 +1418,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function songForm(s) {
     if (!isCloudAdmin()) return;
+    ensureCategoriesSchema();
     const x = s || {};
     const title = h('input', { type: 'text', value: x.title || '', required: '' });
     const key = h('input', { type: 'text', value: x.key || '' });
     const typeCat = getTypeCat();
     const styleCat = getStyleCat();
-    const typeSel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...(typeCat?.options || []).map((t) => h('option', { value: t }, t)));
-    typeSel.value = x.type || '';
-    const styleSel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...(styleCat?.options || []).map((st) => h('option', { value: st }, st)));
+    const extraCats = getExtraCats();
+
+    const selectedTypes = new Set(getSongTypes(x));
+    let typeOptions = cleanList([...(typeCat?.options || []), ...db.types, ...db.songs.flatMap((song) => getSongTypes(song)), ...selectedTypes]);
+    const styleOptions = cleanList([...(styleCat?.options || []), ...STYLES, ...db.songs.map((song) => song.style), x.style])
+      .filter((st) => !isStyleHidden(st) || st === x.style);
+
+    const chipsBox = h('div', { class: 'chip-pick' });
+    const redrawChips = () => {
+      chipsBox.replaceChildren(...typeOptions.map((t) => {
+        const checked = selectedTypes.has(t);
+        const cb = h('input', { type: 'checkbox', onchange: () => { if (cb.checked) selectedTypes.add(t); else selectedTypes.delete(t); redrawChips(); } });
+        cb.checked = checked;
+        return h('label', { style: checked ? 'background:var(--accent-soft);color:var(--accent);font-weight:600;' : '' }, cb, t);
+      }));
+    };
+    redrawChips();
+
+    const newTypeInput = h('input', { type: 'text', placeholder: 'Novo tipo de louvor...', style: 'flex:1;min-width:150px;' });
+    const addTypeBtn = h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => { const val = newTypeInput.value.trim(); if (!val) return; if (!typeOptions.includes(val)) typeOptions = cleanList([...typeOptions, val]); selectedTypes.add(val); newTypeInput.value = ''; redrawChips(); } }, '+ Tipo');
+
+    const styleSel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...styleOptions.map((st) => h('option', { value: st }, st)));
     styleSel.value = x.style || '';
+
+    const extraSelects = {};
+    extraCats.forEach((cat) => {
+      const vals = cleanList([...cat.options, getSongExtra(x, cat.field)]);
+      const sel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...vals.map((v) => h('option', { value: v }, v)));
+      sel.value = getSongExtra(x, cat.field);
+      extraSelects[cat.field] = sel;
+    });
+
     const minSel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...db.ministers.map((m) => h('option', { value: m.id }, m.name)));
     minSel.value = x.ministerId || '';
     const url = h('input', { type: 'url', value: x.url || '' });
 
-    // --- EDITOR VISUAL DE CAPA (ARRASTAR + ZOOM + CORTE) ---
-    let coverDraft = x.customCover || x.cover || '';
-    let cropImg = null;
-    let cropDirty = false;
-    let cropState = { zoom: 1, x: 0, y: 0 };
-
-    const coverUrlInput = h('input', {
-      type: 'url',
-      placeholder: 'URL da capa (opcional)',
-      value: /^https?:\/\//.test(coverDraft) ? coverDraft : ''
+    const coverEditor = createSquareCropEditor({
+      initialSrc: x.customCover || x.cover || '',
+      fallbackSrc: getSongCover(x),
+      placeholderText: 'Sem capa',
+      urlPlaceholder: 'URL da capa (opcional)',
+      outputSize: 600,
+      quality: 0.84,
+      circleMask: false
     });
-    const coverFile = h('input', { type: 'file', accept: 'image/*' });
-
-    const CROP_SIZE = 200;
-    const cropCanvas = h('canvas', {
-      width: CROP_SIZE,
-      height: CROP_SIZE,
-      style: `width:${CROP_SIZE}px;height:${CROP_SIZE}px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:#0f141e;cursor:grab;touch-action:none;flex-shrink:0;`
-    });
-    const cropCtx = cropCanvas.getContext('2d');
-
-    const zoomInput = h('input', {
-      type: 'range',
-      min: '1',
-      max: '3',
-      step: '0.05',
-      value: '1',
-      style: 'width:100%;'
-    });
-    const zoomLabel = h('small', { style: 'opacity:.8;' }, 'Zoom: 1.00x');
-
-    function drawCropToCanvas(ctx, size, img, st) {
-      ctx.clearRect(0, 0, size, size);
-      ctx.fillStyle = '#0f141e';
-      ctx.fillRect(0, 0, size, size);
-      if (!img) {
-        ctx.fillStyle = 'rgba(255,255,255,.45)';
-        ctx.font = '13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('Sem capa', size / 2, size / 2);
-        return;
-      }
-      const iw = img.naturalWidth || img.width || 1;
-      const ih = img.naturalHeight || img.height || 1;
-      const baseScale = Math.max(size / iw, size / ih);
-      const scale = baseScale * st.zoom;
-      const dw = iw * scale;
-      const dh = ih * scale;
-      const maxX = Math.max(0, (dw - size) / 2);
-      const maxY = Math.max(0, (dh - size) / 2);
-      st.x = Math.max(-maxX, Math.min(maxX, st.x));
-      st.y = Math.max(-maxY, Math.min(maxY, st.y));
-      const dx = (size - dw) / 2 + st.x;
-      const dy = (size - dh) / 2 + st.y;
-      ctx.drawImage(img, dx, dy, dw, dh);
-    }
-
-    function renderCrop() {
-      drawCropToCanvas(cropCtx, CROP_SIZE, cropImg, cropState);
-      zoomLabel.textContent = `Zoom: ${Number(cropState.zoom).toFixed(2)}x`;
-    }
-
-    function exportCroppedDataUrl(size = 600) {
-      if (!cropImg) return '';
-      const out = document.createElement('canvas');
-      out.width = size;
-      out.height = size;
-      const ratio = size / CROP_SIZE;
-      drawCropToCanvas(out.getContext('2d'), size, cropImg, {
-        zoom: cropState.zoom,
-        x: cropState.x * ratio,
-        y: cropState.y * ratio
-      });
-      return out.toDataURL('image/jpeg', 0.84);
-    }
-
-    async function setCropSource(src, markDirty = false) {
-      if (!src) {
-        cropImg = null;
-        cropState = { zoom: 1, x: 0, y: 0 };
-        zoomInput.value = '1';
-        cropDirty = markDirty;
-        renderCrop();
-        return;
-      }
-      try {
-        cropImg = await loadImageFromSrc(src);
-        cropState = { zoom: 1, x: 0, y: 0 };
-        zoomInput.value = '1';
-        cropDirty = markDirty;
-        renderCrop();
-      } catch {
-        toast('Não foi possível carregar a imagem para edição.');
-      }
-    }
-
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
-
-    cropCanvas.addEventListener('pointerdown', (e) => {
-      if (!cropImg) return;
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      cropCanvas.style.cursor = 'grabbing';
-      cropCanvas.setPointerCapture?.(e.pointerId);
-    });
-
-    cropCanvas.addEventListener('pointermove', (e) => {
-      if (!dragging || !cropImg) return;
-      cropState.x += e.clientX - lastX;
-      cropState.y += e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      cropDirty = true;
-      renderCrop();
-    });
-
-    const stopDrag = () => {
-      dragging = false;
-      cropCanvas.style.cursor = 'grab';
-    };
-    cropCanvas.addEventListener('pointerup', stopDrag);
-    cropCanvas.addEventListener('pointercancel', stopDrag);
-    cropCanvas.addEventListener('pointerleave', stopDrag);
-
-    zoomInput.oninput = () => {
-      cropState.zoom = parseFloat(zoomInput.value) || 1;
-      cropDirty = true;
-      renderCrop();
-    };
-
-    coverFile.onchange = async () => {
-      const f = coverFile.files?.[0];
-      if (!f) return;
-      try {
-        const dataUrl = await readFileAsDataUrl(f);
-        coverDraft = dataUrl;
-        coverUrlInput.value = '';
-        await setCropSource(dataUrl, true);
-      } catch {
-        toast('Não foi possível ler o arquivo da capa.');
-      }
-    };
-
-    coverUrlInput.onchange = async () => {
-      const val = coverUrlInput.value.trim();
-      coverDraft = val;
-      if (val) await setCropSource(val, false);
-      else await setCropSource(getSongCover({ ...x, customCover: '', cover: '' }), false);
-    };
-
-    const centerBtn = h('button', {
-      type: 'button',
-      class: 'btn-ghost btn-sm',
-      onclick: () => {
-        cropState = { zoom: 1, x: 0, y: 0 };
-        zoomInput.value = '1';
-        cropDirty = Boolean(cropImg);
-        renderCrop();
-      }
-    }, 'Centralizar');
-
-    const clearCoverBtn = h('button', {
-      type: 'button',
-      class: 'btn-ghost btn-sm btn-danger',
-      onclick: () => {
-        coverDraft = '';
-        coverUrlInput.value = '';
-        coverFile.value = '';
-        cropDirty = false;
-        setCropSource('', false);
-      }
-    }, 'Remover capa');
-
-    setCropSource(coverDraft || getSongCover(x), false);
 
     const cifra = h('textarea', { rows: '4' }); cifra.value = x.cifra || '';
     const letra = h('textarea', { rows: '4' }); letra.value = x.letra || '';
@@ -1047,34 +1478,32 @@ document.addEventListener('DOMContentLoaded', () => {
     $('m-form').onsubmit = async (e) => {
       e.preventDefault();
       const rec = s || { id: uid() };
-      let finalCover = (coverUrlInput.value.trim() || coverDraft || '').trim();
-      if (cropDirty && cropImg) {
-        try {
-          finalCover = exportCroppedDataUrl(600);
-        } catch {}
+      const finalCover = coverEditor.resolveFinalValue({ ignoreYouTubeThumb: true });
+      const finalTypes = cleanList([...selectedTypes]);
+      const selectedStyle = styleSel.value.trim();
+      finalTypes.forEach((t) => { if (!db.types.includes(t)) db.types.push(t); });
+      if (selectedStyle) {
+        db.panelConfig.hiddenStyles = db.panelConfig.hiddenStyles.filter((hStyle) => norm(hStyle) !== norm(selectedStyle));
+        if (styleCat && !styleCat.options.includes(selectedStyle)) styleCat.options.push(selectedStyle);
       }
 
+      const extras = { ...(x.extras || {}) };
+      extraCats.forEach((cat) => {
+        const val = extraSelects[cat.field]?.value.trim() || '';
+        if (val) { extras[cat.field] = val; cat.options = cleanList([...cat.options, val]); }
+        else delete extras[cat.field];
+      });
+      ensureCategoriesSchema();
+
       Object.assign(rec, {
-        title: title.value.trim(),
-        key: key.value.trim(),
-        type: typeSel.value,
-        style: styleSel.value,
-        ministerId: minSel.value,
-        url: url.value.trim(),
-        customCover: finalCover,
-        cover: finalCover,
-        cifra: cifra.value,
-        letra: letra.value,
-        note: note.value.trim()
+        title: title.value.trim(), key: key.value.trim(), type: finalTypes[0] || '', types: finalTypes,
+        style: selectedStyle, extras, ministerId: minSel.value, url: url.value.trim(),
+        customCover: finalCover, cover: finalCover, cifra: cifra.value, letra: letra.value, note: note.value.trim()
       });
       if (!rec.title) { toast('Informe o nome da música.'); return; }
-      if (file.files[0]) {
-        await idb.put(rec.id, file.files[0]).catch(() => {});
-        rec.hasFile = true;
-      }
+      if (file.files[0]) { await idb.put(rec.id, file.files[0]).catch(() => {}); rec.hasFile = true; }
       if (!s) db.songs.push(rec);
-      close();
-      render();
+      close(); render();
       const ok = await save({ immediate: true });
       if (ok) toast('Música salva.');
     };
@@ -1082,26 +1511,12 @@ document.addEventListener('DOMContentLoaded', () => {
     open(s ? 'Editar música' : 'Nova música', [
       h('div', { class: 'form-grid' },
         h('div', { class: 'form-row' }, field('Música', title), field('Tom', key)),
-        h('div', { class: 'form-row' }, field('Tipo', typeSel), field('Estilo', styleSel)),
-        field('Ministro', minSel),
-        field('Link (YouTube / áudio)', url),
-        h('div', { class: 'form-field' },
-          h('label', {}, 'Capa da música (arraste para cortar)'),
-          h('div', { style: 'display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;' },
-            cropCanvas,
-            h('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1;min-width:190px;' },
-              coverFile,
-              coverUrlInput,
-              zoomLabel,
-              zoomInput,
-              h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;' }, centerBtn, clearCoverBtn)
-            )
-          )
-        ),
-        field('Áudio local', file),
-        field('Cifra', cifra),
-        field('Letra', letra),
-        field('Observações', note),
+        field('Estilo', styleSel),
+        ...extraCats.map((cat) => field(cat.name, extraSelects[cat.field])),
+        h('div', { class: 'form-field' }, h('label', {}, 'Tipos de louvor (pode marcar mais de um)'), chipsBox, h('div', { style: 'display:flex;gap:8px;margin-top:8px;align-items:center;' }, newTypeInput, addTypeBtn)),
+        field('Ministro', minSel), field('Link (YouTube / áudio)', url),
+        h('div', { class: 'form-field' }, h('label', {}, 'Capa da música (arraste para cortar)'), coverEditor.view),
+        field('Áudio local', file), field('Cifra', cifra), field('Letra', letra), field('Observações', note),
         h('div', { class: 'form-actions' }, h('button', { class: 'btn-primary', type: 'submit' }, 'Salvar'))
       )
     ]);
@@ -1115,21 +1530,39 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = h('select', {}, h('option', { value: 'active' }, 'Em atividade'), h('option', { value: 'other' }, 'Outros'));
     status.value = x.status === 'other' ? 'other' : 'active';
 
+    const photoEditor = createSquareCropEditor({
+      initialSrc: x.photo || x.avatar || '',
+      fallbackSrc: '',
+      placeholderText: initials(x.name || 'M'),
+      urlPlaceholder: 'URL da foto de perfil (opcional)',
+      outputSize: 360,
+      quality: 0.85,
+      circleMask: true
+    });
+
     $('m-form').onsubmit = async (e) => {
       e.preventDefault();
-      const d = { name: name.value.trim(), role: 'Vocal', key: key.value.trim(), status: status.value, hiddenInRepertoire: Boolean(x.hiddenInRepertoire), photo: x.photo || '' };
+      const d = {
+        name: name.value.trim(),
+        role: 'Vocal',
+        key: key.value.trim(),
+        status: status.value,
+        hiddenInRepertoire: Boolean(x.hiddenInRepertoire),
+        photo: photoEditor.resolveFinalValue()
+      };
       if (!d.name) return;
       if (m) Object.assign(m, d);
       else db.ministers.push({ id: uid(), ...d });
-      close();
-      render();
+      close(); render();
       const ok = await save({ immediate: true });
       if (ok) toast('Ministro salvo.');
     };
 
     open(m ? 'Editar ministro' : 'Novo ministro', [
       h('div', { class: 'form-grid' },
-        field('Nome', name), h('div', { class: 'form-row' }, field('Tom base', key), field('Situação', status)),
+        field('Nome', name),
+        h('div', { class: 'form-row' }, field('Tom base', key), field('Situação', status)),
+        h('div', { class: 'form-field' }, h('label', {}, 'Foto de perfil (arraste para cortar)'), photoEditor.view),
         h('div', { class: 'form-actions' }, h('button', { class: 'btn-primary', type: 'submit' }, 'Salvar'))
       )
     ]);

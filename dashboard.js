@@ -172,7 +172,6 @@ document.addEventListener('DOMContentLoaded', () => {
       el.hidden = !admin;
     });
 
-    // Esconde Acesso Rápido para visitantes
     const leftSidebar = $('left-sidebar');
     const leftToggle = $('toggle-left-sidebar');
     if (leftSidebar) {
@@ -190,7 +189,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (leftToggle) leftToggle.hidden = !admin;
 
-    // Se visitante estiver em aba restrita, volta para Repertório
     const activeTab = document.querySelector('.nav-tab.is-active')?.dataset.tab;
     if (!admin && activeTab && !VISITOR_TABS.has(activeTab)) {
       tab('repertorio');
@@ -354,9 +352,29 @@ document.addEventListener('DOMContentLoaded', () => {
     return dataUrl;
   }
 
+  function loadImageFromSrc(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Falha ao carregar imagem'));
+      img.src = src;
+    });
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Falha ao ler arquivo'));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function getSongCover(song) {
     if (!song) return GENERIC_COVER_URL.trim() || buildGenericAmbientCover();
-    if (song.customCover) return song.customCover;
+    const custom = song.customCover || song.cover || '';
+    if (custom) return custom;
     const vid = videoId(song.url);
     if (vid) return `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
     return buildAutoCover(song.title, song.style);
@@ -406,7 +424,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const avatar = (m, cls = 'avatar') =>
     h('span', { class: cls }, m && m.photo ? h('img', { src: m.photo, alt: m.name || '' }) : initials(m ? m.name : session.name));
 
-  const F = { q: '', style: '', min: '', type: '', forceMinisterId: '' };
+  const F = { q: '', style: '', min: '', type: '', tone: '', forceMinisterId: '' };
   let order = [];
   let activeRightSheetKind = '';
   let queueIds = null;
@@ -437,7 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   function clearFilters() {
-    Object.assign(F, { q: '', style: '', min: '', type: '', forceMinisterId: '' });
+    Object.assign(F, { q: '', style: '', min: '', type: '', tone: '', forceMinisterId: '' });
     if ($('q')) $('q').value = '';
     render();
   }
@@ -450,6 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('q').oninput = (e) => { F.q = e.target.value; renderSongs(); };
   if ($('f-key')) $('f-key').onchange = (e) => { F.forceMinisterId = ''; F.style = e.target.value; renderSongs(); };
+  if ($('f-tone')) $('f-tone').onchange = (e) => { F.forceMinisterId = ''; F.tone = e.target.value; renderSongs(); };
   $('f-type').onchange = (e) => { F.forceMinisterId = ''; F.type = e.target.value; renderSongs(); };
   $('f-min').onchange = (e) => { F.forceMinisterId = ''; F.min = e.target.value; render(); };
   $('clear').onclick = clearFilters;
@@ -482,7 +501,8 @@ document.addEventListener('DOMContentLoaded', () => {
           return (
             (!q || norm([s.title, s.key, s.style, m && m.name, s.type, s.note].join(' ')).includes(q)) &&
             (!F.style || s.style === F.style) &&
-            (!F.type || s.type === F.type)
+            (!F.type || s.type === F.type) &&
+            (!F.tone || (s.key || '').trim() === F.tone)
           );
         }
         if (m && m.hiddenInRepertoire) return false;
@@ -490,7 +510,8 @@ document.addEventListener('DOMContentLoaded', () => {
           (!q || norm([s.title, s.key, s.style, m && m.name, s.type, s.note].join(' ')).includes(q)) &&
           (!F.style || s.style === F.style) &&
           (!F.min || s.ministerId === F.min) &&
-          (!F.type || s.type === F.type)
+          (!F.type || s.type === F.type) &&
+          (!F.tone || (s.key || '').trim() === F.tone)
         );
       })
       .sort((a, b) => (posMap.get(a.id) ?? 0) - (posMap.get(b.id) ?? 0));
@@ -610,7 +631,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const mode = db.panelConfig.groupBy || 'style';
-    const isFiltering = Boolean(F.q || F.style || F.min || F.type || F.forceMinisterId);
+    const isFiltering = Boolean(F.q || F.style || F.min || F.type || F.tone || F.forceMinisterId);
 
     if (isFiltering || mode === 'grid') {
       const kids = [];
@@ -779,6 +800,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    if ($('f-tone')) {
+      const tones = [...new Set(db.songs.map((s) => (s.key || '').trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b));
+      opts($('f-tone'), 'Todos os tons', tones, F.tone);
+    }
+
     const repertoireMinisters = db.ministers.filter((m) => !m.hiddenInRepertoire);
     $('f-min').replaceChildren(h('option', { value: '' }, 'Todos os ministros'), ...repertoireMinisters.map((m) => h('option', { value: m.id }, m.name)));
     $('f-min').value = F.min;
@@ -832,6 +859,186 @@ document.addEventListener('DOMContentLoaded', () => {
     const minSel = h('select', {}, h('option', { value: '' }, 'Selecione'), ...db.ministers.map((m) => h('option', { value: m.id }, m.name)));
     minSel.value = x.ministerId || '';
     const url = h('input', { type: 'url', value: x.url || '' });
+
+    // --- EDITOR VISUAL DE CAPA (ARRASTAR + ZOOM + CORTE) ---
+    let coverDraft = x.customCover || x.cover || '';
+    let cropImg = null;
+    let cropDirty = false;
+    let cropState = { zoom: 1, x: 0, y: 0 };
+
+    const coverUrlInput = h('input', {
+      type: 'url',
+      placeholder: 'URL da capa (opcional)',
+      value: /^https?:\/\//.test(coverDraft) ? coverDraft : ''
+    });
+    const coverFile = h('input', { type: 'file', accept: 'image/*' });
+
+    const CROP_SIZE = 200;
+    const cropCanvas = h('canvas', {
+      width: CROP_SIZE,
+      height: CROP_SIZE,
+      style: `width:${CROP_SIZE}px;height:${CROP_SIZE}px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:#0f141e;cursor:grab;touch-action:none;flex-shrink:0;`
+    });
+    const cropCtx = cropCanvas.getContext('2d');
+
+    const zoomInput = h('input', {
+      type: 'range',
+      min: '1',
+      max: '3',
+      step: '0.05',
+      value: '1',
+      style: 'width:100%;'
+    });
+    const zoomLabel = h('small', { style: 'opacity:.8;' }, 'Zoom: 1.00x');
+
+    function drawCropToCanvas(ctx, size, img, st) {
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = '#0f141e';
+      ctx.fillRect(0, 0, size, size);
+      if (!img) {
+        ctx.fillStyle = 'rgba(255,255,255,.45)';
+        ctx.font = '13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Sem capa', size / 2, size / 2);
+        return;
+      }
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const baseScale = Math.max(size / iw, size / ih);
+      const scale = baseScale * st.zoom;
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const maxX = Math.max(0, (dw - size) / 2);
+      const maxY = Math.max(0, (dh - size) / 2);
+      st.x = Math.max(-maxX, Math.min(maxX, st.x));
+      st.y = Math.max(-maxY, Math.min(maxY, st.y));
+      const dx = (size - dw) / 2 + st.x;
+      const dy = (size - dh) / 2 + st.y;
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
+    function renderCrop() {
+      drawCropToCanvas(cropCtx, CROP_SIZE, cropImg, cropState);
+      zoomLabel.textContent = `Zoom: ${Number(cropState.zoom).toFixed(2)}x`;
+    }
+
+    function exportCroppedDataUrl(size = 600) {
+      if (!cropImg) return '';
+      const out = document.createElement('canvas');
+      out.width = size;
+      out.height = size;
+      const ratio = size / CROP_SIZE;
+      drawCropToCanvas(out.getContext('2d'), size, cropImg, {
+        zoom: cropState.zoom,
+        x: cropState.x * ratio,
+        y: cropState.y * ratio
+      });
+      return out.toDataURL('image/jpeg', 0.84);
+    }
+
+    async function setCropSource(src, markDirty = false) {
+      if (!src) {
+        cropImg = null;
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = markDirty;
+        renderCrop();
+        return;
+      }
+      try {
+        cropImg = await loadImageFromSrc(src);
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = markDirty;
+        renderCrop();
+      } catch {
+        toast('Não foi possível carregar a imagem para edição.');
+      }
+    }
+
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    cropCanvas.addEventListener('pointerdown', (e) => {
+      if (!cropImg) return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      cropCanvas.style.cursor = 'grabbing';
+      cropCanvas.setPointerCapture?.(e.pointerId);
+    });
+
+    cropCanvas.addEventListener('pointermove', (e) => {
+      if (!dragging || !cropImg) return;
+      cropState.x += e.clientX - lastX;
+      cropState.y += e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      cropDirty = true;
+      renderCrop();
+    });
+
+    const stopDrag = () => {
+      dragging = false;
+      cropCanvas.style.cursor = 'grab';
+    };
+    cropCanvas.addEventListener('pointerup', stopDrag);
+    cropCanvas.addEventListener('pointercancel', stopDrag);
+    cropCanvas.addEventListener('pointerleave', stopDrag);
+
+    zoomInput.oninput = () => {
+      cropState.zoom = parseFloat(zoomInput.value) || 1;
+      cropDirty = true;
+      renderCrop();
+    };
+
+    coverFile.onchange = async () => {
+      const f = coverFile.files?.[0];
+      if (!f) return;
+      try {
+        const dataUrl = await readFileAsDataUrl(f);
+        coverDraft = dataUrl;
+        coverUrlInput.value = '';
+        await setCropSource(dataUrl, true);
+      } catch {
+        toast('Não foi possível ler o arquivo da capa.');
+      }
+    };
+
+    coverUrlInput.onchange = async () => {
+      const val = coverUrlInput.value.trim();
+      coverDraft = val;
+      if (val) await setCropSource(val, false);
+      else await setCropSource(getSongCover({ ...x, customCover: '', cover: '' }), false);
+    };
+
+    const centerBtn = h('button', {
+      type: 'button',
+      class: 'btn-ghost btn-sm',
+      onclick: () => {
+        cropState = { zoom: 1, x: 0, y: 0 };
+        zoomInput.value = '1';
+        cropDirty = Boolean(cropImg);
+        renderCrop();
+      }
+    }, 'Centralizar');
+
+    const clearCoverBtn = h('button', {
+      type: 'button',
+      class: 'btn-ghost btn-sm btn-danger',
+      onclick: () => {
+        coverDraft = '';
+        coverUrlInput.value = '';
+        coverFile.value = '';
+        cropDirty = false;
+        setCropSource('', false);
+      }
+    }, 'Remover capa');
+
+    setCropSource(coverDraft || getSongCover(x), false);
+
     const cifra = h('textarea', { rows: '4' }); cifra.value = x.cifra || '';
     const letra = h('textarea', { rows: '4' }); letra.value = x.letra || '';
     const note = h('textarea', { rows: '2' }); note.value = x.note || '';
@@ -840,9 +1047,25 @@ document.addEventListener('DOMContentLoaded', () => {
     $('m-form').onsubmit = async (e) => {
       e.preventDefault();
       const rec = s || { id: uid() };
+      let finalCover = (coverUrlInput.value.trim() || coverDraft || '').trim();
+      if (cropDirty && cropImg) {
+        try {
+          finalCover = exportCroppedDataUrl(600);
+        } catch {}
+      }
+
       Object.assign(rec, {
-        title: title.value.trim(), key: key.value.trim(), type: typeSel.value, style: styleSel.value,
-        ministerId: minSel.value, url: url.value.trim(), cifra: cifra.value, letra: letra.value, note: note.value.trim()
+        title: title.value.trim(),
+        key: key.value.trim(),
+        type: typeSel.value,
+        style: styleSel.value,
+        ministerId: minSel.value,
+        url: url.value.trim(),
+        customCover: finalCover,
+        cover: finalCover,
+        cifra: cifra.value,
+        letra: letra.value,
+        note: note.value.trim()
       });
       if (!rec.title) { toast('Informe o nome da música.'); return; }
       if (file.files[0]) {
@@ -860,8 +1083,25 @@ document.addEventListener('DOMContentLoaded', () => {
       h('div', { class: 'form-grid' },
         h('div', { class: 'form-row' }, field('Música', title), field('Tom', key)),
         h('div', { class: 'form-row' }, field('Tipo', typeSel), field('Estilo', styleSel)),
-        field('Ministro', minSel), field('Link', url), field('Áudio local', file),
-        field('Cifra', cifra), field('Letra', letra), field('Observações', note),
+        field('Ministro', minSel),
+        field('Link (YouTube / áudio)', url),
+        h('div', { class: 'form-field' },
+          h('label', {}, 'Capa da música (arraste para cortar)'),
+          h('div', { style: 'display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;' },
+            cropCanvas,
+            h('div', { style: 'display:flex;flex-direction:column;gap:8px;flex:1;min-width:190px;' },
+              coverFile,
+              coverUrlInput,
+              zoomLabel,
+              zoomInput,
+              h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;' }, centerBtn, clearCoverBtn)
+            )
+          )
+        ),
+        field('Áudio local', file),
+        field('Cifra', cifra),
+        field('Letra', letra),
+        field('Observações', note),
         h('div', { class: 'form-actions' }, h('button', { class: 'btn-primary', type: 'submit' }, 'Salvar'))
       )
     ]);

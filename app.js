@@ -20,14 +20,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function safeRemove(storage, key) {
-    try {
-      storage.removeItem(key);
-    } catch {
-      // Ignora falhas de armazenamento
-    }
-  }
-
   function navigateWithFade(url, delay = LEAVE_DELAY_MS) {
     if (!url || isNavigatingAway) return;
     isNavigatingAway = true;
@@ -153,135 +145,20 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ------------------------------------------------------------------
-  // 4. USUÁRIOS E SESSÃO
-  // ------------------------------------------------------------------
-  function getUsers() {
-    try {
-      const raw = safeGet(localStorage, 'atrio_users', '[]');
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveUsers(users) {
-    safeSet(localStorage, 'atrio_users', JSON.stringify(users));
-  }
-
-  function enterDashboard(sessionData, persistent = false) {
-    const payload = JSON.stringify(sessionData);
-    safeSet(sessionStorage, 'atrio_active', payload);
-    if (persistent) {
-      safeSet(localStorage, 'atrio_remember', payload);
-    } else {
-      safeRemove(localStorage, 'atrio_remember');
-    }
-    navigateWithFade('dashboard.html');
-  }
-
-  // ------------------------------------------------------------------
-  // 5. INDEX, CADASTRO E LOGIN
+  // 4. ACESSO COMO VISITANTE
   // ------------------------------------------------------------------
   const btnEnterVisitor = document.getElementById('btn-enter-visitor');
   if (btnEnterVisitor) {
     btnEnterVisitor.addEventListener('click', () => {
-      enterDashboard({ mode: 'visitor' }, false);
+      navigateWithFade('dashboard.html');
     });
   }
 
-  const formRegister = document.getElementById('form-register');
-  if (formRegister) {
-    const regFeedback = document.getElementById('reg-feedback');
-
-    formRegister.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (regFeedback) regFeedback.setAttribute('hidden', '');
-
-      const name = document.getElementById('reg-name')?.value.trim() || '';
-      const phone = document.getElementById('reg-phone')?.value.trim() || '';
-      const pass = document.getElementById('reg-pass')?.value || '';
-      const roles = Array.from(
-        document.querySelectorAll('#role-chips input:checked')
-      ).map((cb) => cb.value);
-
-      if (!name || !pass) {
-        if (regFeedback) {
-          regFeedback.textContent = 'Preencha seu nome e uma senha.';
-          regFeedback.removeAttribute('hidden');
-        }
-        return;
-      }
-
-      if (roles.length === 0) {
-        if (regFeedback) {
-          regFeedback.textContent = 'Selecione pelo menos uma opção em "Eu sou:".';
-          regFeedback.removeAttribute('hidden');
-        }
-        return;
-      }
-
-      const users = getUsers();
-      if (users.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
-        if (regFeedback) {
-          regFeedback.textContent = 'Já existe um cadastro com esse nome e sobrenome.';
-          regFeedback.removeAttribute('hidden');
-        }
-        return;
-      }
-
-      users.push({ name, phone, roles, pass });
-      saveUsers(users);
-      safeSet(sessionStorage, 'atrio_just_registered', name);
-      navigateWithFade('login.html');
+  const btnVisitorLogin = document.getElementById('btn-visitor-login');
+  if (btnVisitorLogin) {
+    btnVisitorLogin.addEventListener('click', () => {
+      navigateWithFade('dashboard.html');
     });
-  }
-
-  const formLogin = document.getElementById('form-login');
-  if (formLogin) {
-    const loginNameInput = document.getElementById('login-name');
-    const loginNotice = document.getElementById('login-notice');
-    const loginFeedback = document.getElementById('login-feedback');
-
-    const justRegistered = safeGet(sessionStorage, 'atrio_just_registered');
-    if (justRegistered) {
-      if (loginNameInput) loginNameInput.value = justRegistered;
-      if (loginNotice) {
-        loginNotice.textContent = 'Conta criada com sucesso! Digite sua senha para entrar.';
-        loginNotice.removeAttribute('hidden');
-      }
-      safeRemove(sessionStorage, 'atrio_just_registered');
-    }
-
-    formLogin.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (loginFeedback) loginFeedback.setAttribute('hidden', '');
-
-      const name = loginNameInput?.value.trim() || '';
-      const pass = document.getElementById('login-pass')?.value || '';
-      const remember = Boolean(document.getElementById('remember-me')?.checked);
-
-      const found = getUsers().find(
-        (u) => u.name.toLowerCase() === name.toLowerCase() && u.pass === pass
-      );
-
-      if (!found) {
-        if (loginFeedback) {
-          loginFeedback.textContent = 'Nome ou senha incorretos.';
-          loginFeedback.removeAttribute('hidden');
-        }
-        return;
-      }
-
-      enterDashboard({ mode: 'member', ...found }, remember);
-    });
-
-    const btnVisitorLogin = document.getElementById('btn-visitor-login');
-    if (btnVisitorLogin) {
-      btnVisitorLogin.addEventListener('click', () => {
-        enterDashboard({ mode: 'visitor' }, false);
-      });
-    }
   }
 
   // Expõe utilitários para o dashboard.js e extras.js

@@ -31,8 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  const rawSession = sessionStorage.getItem('atrio_active') || localStorage.getItem('atrio_remember');
-  const session = safeParse(rawSession) || {
+  const session = {
     mode: 'visitor',
     name: 'Visitante',
     roles: ['Somente leitura']
@@ -282,10 +281,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const topAvatar = $('avatar');
 
     if (admin) {
-      if (uname) uname.textContent = session.name || 'Administrador';
+      const cloudEmail = window.AtrioCloud?.state?.user?.email || 'Administrador';
+      session.mode = 'admin';
+      session.name = cloudEmail;
+      session.roles = ['Admin'];
+      if (uname) uname.textContent = cloudEmail;
       if (urole) urole.textContent = 'Admin';
-      if (topAvatar) topAvatar.textContent = initials(session.name || 'AD');
+      if (topAvatar) topAvatar.textContent = initials(cloudEmail);
     } else {
+      session.mode = 'visitor';
+      session.name = 'Visitante';
+      session.roles = ['Somente leitura'];
       if (uname) uname.textContent = 'Visitante';
       if (urole) urole.textContent = 'Modo local';
       if (topAvatar) topAvatar.textContent = 'V';
@@ -296,9 +302,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (admin) {
         exitBtn.textContent = 'Sair';
         exitBtn.onclick = async () => {
-          sessionStorage.removeItem('atrio_active');
-          localStorage.removeItem('atrio_remember');
           try { await window.AtrioCloud?.signOut?.(); } catch {}
+          session.mode = 'visitor';
+          session.name = 'Visitante';
+          session.roles = ['Somente leitura'];
           if (blobUrl) {
             URL.revokeObjectURL(blobUrl);
             blobUrl = '';

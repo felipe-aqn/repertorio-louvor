@@ -414,24 +414,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      const users = JSON.parse(localStorage.getItem('atrio_users') || '[]');
-      if (users.some((u) => u.name.toLowerCase() === n.toLowerCase() && u.name.toLowerCase() !== s.name.toLowerCase())) {
-        toast('Já existe alguém com esse nome.');
-        return;
-      }
-
-      const i = users.findIndex((u) => u.name === s.name);
-      if (i >= 0) {
-        users[i] = { ...users[i], name: n, phone: phone.value.trim(), roles };
-        localStorage.setItem('atrio_users', JSON.stringify(users));
-      }
-
       Object.assign(s, { name: n, phone: phone.value.trim(), roles });
-      const p = JSON.stringify(s);
-      sessionStorage.setItem('atrio_active', p);
-      if (localStorage.getItem('atrio_remember')) {
-        localStorage.setItem('atrio_remember', p);
-      }
 
       $('uname').textContent = s.name;
       $('urole').textContent = s.roles.join(', ');

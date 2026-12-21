@@ -160,11 +160,6 @@
           </div>
 
           <div class="auth-sub-row">
-            <label class="remember-check">
-              <input type="checkbox" id="remember-me" checked />
-              <span>Lembrar de mim</span>
-            </label>
-
             <a href="dashboard.html" class="visitor-link">
               Voltar para visitante
             </a>
@@ -193,23 +188,12 @@
       const btnSubmit = document.getElementById('btn-submit-login');
       const emailInput = document.getElementById('login-email');
       const passInput = document.getElementById('login-pass');
-      const rememberCheck = document.getElementById('remember-me');
       const feedback = document.getElementById('login-feedback');
 
       const setFeedback = (msg) => {
         if (!feedback) return;
         feedback.textContent = msg;
         feedback.hidden = !msg;
-      };
-
-      const saveSession = (sessionObj) => {
-        const raw = JSON.stringify(sessionObj);
-        sessionStorage.setItem('atrio_active', raw);
-        if (rememberCheck && rememberCheck.checked) {
-          localStorage.setItem('atrio_remember', raw);
-        } else {
-          localStorage.removeItem('atrio_remember');
-        }
       };
 
       form.addEventListener('submit', async (e) => {
@@ -238,11 +222,6 @@
             return;
           }
 
-          saveSession({
-            mode: 'admin',
-            name: cloud.state.user?.email || 'Admin',
-            roles: ['Admin']
-          });
           location.replace('dashboard.html');
         } catch (err) {
           setFeedback(err?.message || 'Falha ao autenticar administrador.');

@@ -147,6 +147,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let cloudSyncTimer = null;
   let isHydratingCloud = false;
+  let cloudOpQueue = Promise.resolve();
+  let pendingWriteCount = 0;
+
+  function enqueueCloudOp(fn) {
+    cloudOpQueue = cloudOpQueue.then(fn, fn);
+    return cloudOpQueue;
+  }
 
   const isCloudAdmin = () => Boolean(window.AtrioCloud?.state?.role === 'admin');
   const isCloudLoggedIn = () => Boolean(window.AtrioCloud?.state?.user);
@@ -231,25 +238,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function syncCloudNow() {
     const cloud = window.AtrioCloud;
-    if (!cloud || !cloud.state?.enabled || isHydratingCloud) return;
+    if (!cloud || !cloud.state?.enabled || isHydratingCloud) return false;
 
-    try {
-      if (isCloudAdmin()) {
-        await cloud.saveCatalog(db);
+    pendingWriteCount++;
+    return enqueueCloudOp(async () => {
+      let ok = true;
+      try {
+        if (isCloudAdmin()) {
+          const saved = await cloud.saveCatalog(db);
+          if (!saved) ok = false;
+        }
+        if (isCloudLoggedIn()) {
+          await cloud.saveUserPlaylists(db.playlists);
+        }
+      } catch (err) {
+        ok = false;
+        console.warn('Falha ao sincronizar com Supabase:', err);
+        toast('Erro ao salvar na nuvem. Verifique sua sessão/permissão.');
+      } finally {
+        pendingWriteCount = Math.max(0, pendingWriteCount - 1);
       }
-      if (isCloudLoggedIn()) {
-        await cloud.saveUserPlaylists(db.playlists);
-      }
-    } catch (err) {
-      console.warn('Falha ao sincronizar com Supabase:', err);
-    }
+      return ok;
+    });
   }
 
   const save = (opts = {}) => {
     core.saveJson(DATA_KEY, db);
-    if (opts.skipCloud || isHydratingCloud) return;
+    if (opts.skipCloud || isHydratingCloud) return Promise.resolve(true);
     clearTimeout(cloudSyncTimer);
-    cloudSyncTimer = setTimeout(syncCloudNow, 250);
+    if (opts.immediate) return syncCloudNow();
+    return new Promise((resolve) => {
+      cloudSyncTimer = setTimeout(async () => {
+        resolve(await syncCloudNow());
+      }, 250);
+    });
   };
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -433,7 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('clear').onclick = clearFilters;
   $('shuffle').onclick = shuffle;
 
-  $('add-type').onclick = () => {
+  $('add-type').onclick = async () => {
     if (!isCloudAdmin()) {
       toast('Apenas o administrador pode adicionar tipos de louvor.');
       return;
@@ -441,7 +463,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = (prompt('Nome do novo tipo de louvor:') || '').trim();
     if (t && !db.types.includes(t)) {
       db.types.push(t);
-      save();
+      await save({ immediate: true });
       render();
       toast('Tipo adicionado.');
     }
@@ -494,9 +516,9 @@ document.addEventListener('DOMContentLoaded', () => {
               {
                 type: 'button',
                 class: has ? 'btn-ghost btn-sm' : 'btn-chip',
-                onclick: () => {
+                onclick: async () => {
                   pl.ids = has ? pl.ids.filter((id) => id !== song.id) : [...pl.ids, song.id];
-                  save();
+                  await save({ immediate: true });
                   draw();
                   toast(has ? `Removida de "${pl.name}".` : `Adicionada em "${pl.name}".`);
                   if (window.Atrio?.renderPlaylists) window.Atrio.renderPlaylists();
@@ -550,16 +572,18 @@ document.addEventListener('DOMContentLoaded', () => {
               type: 'button',
               class: 'btn-ghost btn-sm btn-danger admin-only',
               hidden: !isCloudAdmin(),
-              onclick: () => {
+              onclick: async () => {
                 if (!confirm('Excluir "' + s.title + '"?')) return;
-                db.songs = db.songs.filter((x) => x !== s);
+                db.songs = db.songs.filter((x) => x.id !== s.id);
                 db.playlists.forEach((pl) => { pl.ids = (pl.ids || []).filter((id) => id !== s.id); });
                 if (cur && cur.id === s.id) {
                   cur = null; queueIds = null; activeRightSheetKind = '';
                   stopSim(); audio.pause(); audio.removeAttribute('src'); destroyYT(); syncNowPlayingPanel();
                 }
                 if (s.hasFile) idb.del(s.id).catch(() => {});
-                save(); render();
+                render();
+                const ok = await save({ immediate: true });
+                if (ok) toast('Música excluída.');
               }
             },
             'Excluir'
@@ -686,14 +710,16 @@ document.addEventListener('DOMContentLoaded', () => {
         'div',
         { class: 'song-link-group' },
         h('button', { type: 'button', class: 'btn-ghost btn-sm', onclick: () => { F.min = ''; F.forceMinisterId = m.id; tab('repertorio'); render(); } }, 'Ver músicas'),
-        h('button', { type: 'button', class: 'btn-ghost btn-sm admin-only', hidden: !admin, onclick: () => { m.status = isActive ? 'other' : 'active'; save(); render(); } }, isActive ? 'Mover p/ Outros' : 'Ativar'),
-        h('button', { type: 'button', class: 'btn-ghost btn-sm admin-only', hidden: !admin, onclick: () => { m.hiddenInRepertoire = !isHidden; save(); render(); } }, isHidden ? 'Mostrar' : 'Ocultar'),
+        h('button', { type: 'button', class: 'btn-ghost btn-sm admin-only', hidden: !admin, onclick: async () => { m.status = isActive ? 'other' : 'active'; render(); await save({ immediate: true }); } }, isActive ? 'Mover p/ Outros' : 'Ativar'),
+        h('button', { type: 'button', class: 'btn-ghost btn-sm admin-only', hidden: !admin, onclick: async () => { m.hiddenInRepertoire = !isHidden; render(); await save({ immediate: true }); } }, isHidden ? 'Mostrar' : 'Ocultar'),
         h('button', { type: 'button', class: 'btn-ghost btn-sm admin-only', hidden: !admin, onclick: () => minForm(m) }, 'Editar'),
-        h('button', { type: 'button', class: 'btn-ghost btn-sm btn-danger admin-only', hidden: !admin, onclick: () => {
+        h('button', { type: 'button', class: 'btn-ghost btn-sm btn-danger admin-only', hidden: !admin, onclick: async () => {
           if (!confirm('Excluir ' + m.name + '?')) return;
           db.songs.forEach((s) => { if (s.ministerId === m.id) s.ministerId = ''; });
-          db.ministers = db.ministers.filter((x) => x !== m);
-          save(); render();
+          db.ministers = db.ministers.filter((x) => x.id !== m.id);
+          render();
+          const ok = await save({ immediate: true });
+          if (ok) toast('Ministro excluído.');
         } }, 'Excluir')
       )
     );
@@ -711,7 +737,12 @@ document.addEventListener('DOMContentLoaded', () => {
       h('option', { value: 'grid' }, 'Grade única')
     );
     groupSelect.value = cfg.groupBy;
-    groupSelect.onchange = () => { cfg.groupBy = groupSelect.value; save(); render(); toast('Organização atualizada.'); };
+    groupSelect.onchange = async () => {
+      cfg.groupBy = groupSelect.value;
+      render();
+      const ok = await save({ immediate: true });
+      if (ok) toast('Organização atualizada.');
+    };
 
     root.replaceChildren(
       h('div', { class: 'ctrl-grid' },
@@ -819,7 +850,10 @@ document.addEventListener('DOMContentLoaded', () => {
         rec.hasFile = true;
       }
       if (!s) db.songs.push(rec);
-      save(); close(); render(); toast('Música salva.');
+      close();
+      render();
+      const ok = await save({ immediate: true });
+      if (ok) toast('Música salva.');
     };
 
     open(s ? 'Editar música' : 'Nova música', [
@@ -841,13 +875,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = h('select', {}, h('option', { value: 'active' }, 'Em atividade'), h('option', { value: 'other' }, 'Outros'));
     status.value = x.status === 'other' ? 'other' : 'active';
 
-    $('m-form').onsubmit = (e) => {
+    $('m-form').onsubmit = async (e) => {
       e.preventDefault();
       const d = { name: name.value.trim(), role: 'Vocal', key: key.value.trim(), status: status.value, hiddenInRepertoire: Boolean(x.hiddenInRepertoire), photo: x.photo || '' };
       if (!d.name) return;
       if (m) Object.assign(m, d);
       else db.ministers.push({ id: uid(), ...d });
-      save(); close(); render(); toast('Ministro salvo.');
+      close();
+      render();
+      const ok = await save({ immediate: true });
+      if (ok) toast('Ministro salvo.');
     };
 
     open(m ? 'Editar ministro' : 'Novo ministro', [
@@ -1026,43 +1063,47 @@ document.addEventListener('DOMContentLoaded', () => {
     const cloud = window.AtrioCloud;
     if (!cloud || !cloud.state?.enabled) return;
 
-    isHydratingCloud = true;
-    try {
-      await cloud.refreshSession();
-      const catalog = await cloud.fetchCatalog();
-      if (catalog) {
-        if (Array.isArray(catalog.songs)) db.songs = catalog.songs;
-        if (Array.isArray(catalog.ministers)) db.ministers = catalog.ministers;
-        if (Array.isArray(catalog.types)) db.types = catalog.types;
-        if (Array.isArray(catalog.categories)) db.categories = catalog.categories;
-        if (catalog.panelConfig && typeof catalog.panelConfig === 'object') {
-          db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...catalog.panelConfig };
+    await enqueueCloudOp(async () => {
+      if (pendingWriteCount > 0) return;
+      clearTimeout(cloudSyncTimer);
+      isHydratingCloud = true;
+      try {
+        await cloud.refreshSession();
+        const catalog = await cloud.fetchCatalog();
+        if (catalog) {
+          if (Array.isArray(catalog.songs)) db.songs = catalog.songs;
+          if (Array.isArray(catalog.ministers)) db.ministers = catalog.ministers;
+          if (Array.isArray(catalog.types)) db.types = catalog.types;
+          if (Array.isArray(catalog.categories)) db.categories = catalog.categories;
+          if (catalog.panelConfig && typeof catalog.panelConfig === 'object') {
+            db.panelConfig = { ...DEFAULT_PANEL_CONFIG, ...catalog.panelConfig };
+          }
+          if (Array.isArray(catalog.setlists)) db.setlists = catalog.setlists;
         }
-        if (Array.isArray(catalog.setlists)) db.setlists = catalog.setlists;
-      }
 
-      if (cloud.state.user) {
-        const userPlaylists = await cloud.fetchUserPlaylists();
-        if (Array.isArray(userPlaylists) && userPlaylists.length) {
-          db.playlists = userPlaylists;
+        if (cloud.state.user) {
+          const userPlaylists = await cloud.fetchUserPlaylists();
+          if (Array.isArray(userPlaylists) && userPlaylists.length) {
+            db.playlists = userPlaylists;
+          }
         }
-      }
 
-      normalizeDbShape();
-      save({ skipCloud: true });
-      render();
-    } catch (err) {
-      console.warn('Falha ao carregar dados do Supabase:', err);
-    } finally {
-      isHydratingCloud = false;
-      applyRoleVisibility();
-    }
+        normalizeDbShape();
+        core.saveJson(DATA_KEY, db);
+        render();
+      } catch (err) {
+        console.warn('Falha ao carregar dados do Supabase:', err);
+      } finally {
+        isHydratingCloud = false;
+        applyRoleVisibility();
+      }
+    });
   }
 
   render();
   hydrateFromCloud();
 
   window.AtrioCloud?.onAuthStateChange?.(() => {
-    hydrateFromCloud();
+    if (pendingWriteCount === 0) hydrateFromCloud();
   });
 });
